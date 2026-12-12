@@ -1,0 +1,28 @@
+# Build & distribution artifacts
+dist/
+build/
+*.zip
+*.tar.gz
+*.tar.zst
+SHA256SUMS
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Node / Web preview caches
+node_modules/
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*.bak
+.vscode/
+.idea/

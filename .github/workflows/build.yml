@@ -1,0 +1,149 @@
+name: Build & Verify VD-KeyVault
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-package:
+    name: Verify, Test & Package (arm64-v8a)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify LF line endings and zero VDLU artifacts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(".")
+          bad_crlf = []
+          bad_vdlu = []
+
+          text_globs = [
+              "module.prop", "customize.sh", "service.sh", "uninstall.sh",
+              "sepolicy.rule", "LICENSE", "NOTICE",
+              "META-INF/com/google/android/*",
+              "common/*.sh", "webroot/*.html", "webroot/*.css", "webroot/*.js",
+              "webroot/i18n/*.json", "scripts/*.py"
+          ]
+          for pat in text_globs:
+              for p in sorted(root.glob(pat)):
+                  if p.is_file():
+                      raw = p.read_bytes()
+                      if b"\r\n" in raw or b"\r" in raw:
+                          bad_crlf.append(p.as_posix())
+
+          for p in root.rglob("*"):
+              if ".git" in p.parts:
+                  continue
+              if "vdlu" in p.name.lower():
+                  bad_vdlu.append(p.as_posix())
+
+          if bad_crlf:
+              print("CRLF detected in:", bad_crlf, file=sys.stderr)
+              sys.exit(1)
+          if bad_vdlu:
+              print("Forbidden VDLU artifact detected:", bad_vdlu, file=sys.stderr)
+              sys.exit(1)
+          print("OK: LF line endings verified and zero VDLU artifacts found.")
+          PY
+
+      - name: POSIX shell syntax check (sh -n)
+        run: |
+          set -eu
+          for f in customize.sh service.sh uninstall.sh META-INF/com/google/android/update-binary common/*.sh; do
+            echo "Checking $f"
+            sh -n "$f"
+          done
+
+      - name: WebUI JS syntax (node --check) & i18n parity check
+        run: |
+          set -eu
+          for f in webroot/*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          en = json.loads(Path("webroot/i18n/en.json").read_text(encoding="utf-8"))
+          ar = json.loads(Path("webroot/i18n/ar.json").read_text(encoding="utf-8"))
+          en_keys, ar_keys = set(en.keys()), set(ar.keys())
+          if en_keys != ar_keys:
+              print("i18n key mismatch!", file=sys.stderr)
+              print("Only in en.json:", sorted(en_keys - ar_keys), file=sys.stderr)
+              print("Only in ar.json:", sorted(ar_keys - en_keys), file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: i18n en.json & ar.json valid with {len(en_keys)} identical keys.")
+          PY
+
+      - name: Run Python unit tests
+        run: |
+          python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Package & verify flashable module zip
+        run: |
+          python3 scripts/package_module.py
+          ls -lh dist/
+          cat dist/*.sha256
+
+      - name: Run end-to-end static & package verifier (offline CI mode)
+        run: |
+          if [ -f tests/verify_all.py ]; then
+            python3 tests/verify_all.py --skip-device
+          fi
+
+      - name: Upload module zip & SHA-256 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VD-KeyVault-arm64-v8a
+          path: |
+            dist/VD-KeyVault-*.zip
+            dist/VD-KeyVault-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release-assets:
+    name: Attach Module Zip to GitHub Release
+    needs: verify-and-package
+    if: github.event_name == 'release' && github.event.action == 'published'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: VD-KeyVault-arm64-v8a
+          path: dist
+
+      - name: Upload release zip & checksum
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" dist/VD-KeyVault-*.zip dist/VD-KeyVault-*.zip.sha256 --clobber --repo "${{ github.repository }}"

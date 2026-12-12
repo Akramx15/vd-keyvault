@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" role="img" aria-label="VD-KeyVault">
+  <defs>
+    <linearGradient id="vdkv-shield" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="55%" stop-color="#0284C7"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="vdkv-glow" x1="12" y1="8" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 4L40 10.2V23.4C40 33.4 33.1 41.3 24 44.5C14.9 41.3 8 33.4 8 23.4V10.2L24 4Z" fill="url(#vdkv-shield)"/>
+  <path d="M24 6.2L37.8 11.6V23.2C37.8 31.9 31.8 38.9 24 41.9C16.2 38.9 10.2 31.9 10.2 23.2V11.6L24 6.2Z" stroke="url(#vdkv-glow)" stroke-width="1.5"/>
+  <circle cx="24" cy="20.5" r="5.5" stroke="#FFFFFF" stroke-width="2.6"/>
+  <path d="M24 26V34.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M24 30.2H28.2" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M24 33.4H27" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="24" cy="20.5" r="1.8" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,26 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.prop text eol=lf
+*.rule text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+update-binary text eol=lf
+updater-script text eol=lf
+*.apk binary
+*.so binary
+*.so.* binary
+bin/arm64-v8a/abx2xml binary
+bin/arm64-v8a/gzip binary
+bin/arm64-v8a/jq binary
+bin/arm64-v8a/openssl binary
+bin/arm64-v8a/sqlite3 binary
+bin/arm64-v8a/tar binary
+bin/arm64-v8a/xml2abx binary
+bin/arm64-v8a/zstd binary

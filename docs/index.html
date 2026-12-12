@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem("vdkv-docs-theme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+      var savedLang = localStorage.getItem("vdkv-docs-lang");
+      if (savedLang === "ar") {
+        document.documentElement.lang = "ar";
+        document.documentElement.dir = "rtl";
+      }
+    } catch (_) {}
+  </script>
+  <title>VD-KeyVault — Portable Android Keystore &amp; Zero-Hang Backup</title>
+  <link rel="canonical" href="https://akramx15.github.io/vd-keyvault/">
+  <meta name="description" content="Zero-hang Android 12-17 Backup &amp; Restore + OhMyKeymint Portable Keystore Manager for KernelSU, APatch, and Magisk WebUI.">
+  <style>
+    :root {
+      color-scheme: light dark;
+
+      /* Light / Dark raw color tokens */
+      --bg-light: #f8fafc;
+      --bg-dark: #090e17;
+      --surface-light: #ffffff;
+      --surface-dark: #111927;
+      --surface-alt-light: #f1f5f9;
+      --surface-alt-dark: #182234;
+      --border-light: #cbd5e1;
+      --border-dark: #28364d;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #94a3b8;
+      --brand-light: #0f766e;
+      --brand-dark: #2dd4bf;
+      --brand-strong-light: #0284c7;
+      --brand-strong-dark: #38bdf8;
+      --accent-light: #4338ca;
+      --accent-dark: #818cf8;
+      --ok-light: #15803d;
+      --ok-dark: #4ade80;
+      --ok-bg-light: #dcfce7;
+      --ok-bg-dark: #052e16;
+      --warn-light: #b45309;
+      --warn-dark: #fbbf24;
+      --warn-bg-light: #fef3c7;
+      --warn-bg-dark: #451a03;
+      --danger-light: #b91c1c;
+      --danger-dark: #f87171;
+      --danger-bg-light: #fee2e2;
+      --danger-bg-dark: #450a0a;
+      --code-bg-light: #0f172a;
+      --code-bg-dark: #050911;
+
+      /* Fallbacks for browsers without light-dark() */
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --brand: var(--brand-light);
+      --brand-strong: var(--brand-strong-light);
+      --accent: var(--accent-light);
+      --ok: var(--ok-light);
+      --ok-bg: var(--ok-bg-light);
+      --warn: var(--warn-light);
+      --warn-bg: var(--warn-bg-light);
+      --danger: var(--danger-light);
+      --danger-bg: var(--danger-bg-light);
+      --code-bg: var(--code-bg-light);
+      --code-text: #e2e8f0;
+      --shadow: 0 8px 28px rgba(2, 6, 23, 0.08);
+      --radius: 16px;
+      --radius-sm: 10px;
+      --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-alt: var(--surface-alt-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --brand: var(--brand-dark);
+        --brand-strong: var(--brand-strong-dark);
+        --accent: var(--accent-dark);
+        --ok: var(--ok-dark);
+        --ok-bg: var(--ok-bg-dark);
+        --warn: var(--warn-dark);
+        --warn-bg: var(--warn-bg-dark);
+        --danger: var(--danger-dark);
+        --danger-bg: var(--danger-bg-dark);
+        --code-bg: var(--code-bg-dark);
+        --shadow: 0 10px 32px rgba(0, 0, 0, 0.4);
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+      --bg: var(--bg-dark);
+      --surface: var(--surface-dark);
+      --surface-alt: var(--surface-alt-dark);
+      --border: var(--border-dark);
+      --text: var(--text-dark);
+      --muted: var(--muted-dark);
+      --brand: var(--brand-dark);
+      --brand-strong: var(--brand-strong-dark);
+      --accent: var(--accent-dark);
+      --ok: var(--ok-dark);
+      --ok-bg: var(--ok-bg-dark);
+      --warn: var(--warn-dark);
+      --warn-bg: var(--warn-bg-dark);
+      --danger: var(--danger-dark);
+      --danger-bg: var(--danger-bg-dark);
+      --code-bg: var(--code-bg-dark);
+      --shadow: 0 10px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --brand: var(--brand-light);
+      --brand-strong: var(--brand-strong-light);
+      --accent: var(--accent-light);
+      --ok: var(--ok-light);
+      --ok-bg: var(--ok-bg-light);
+      --warn: var(--warn-light);
+      --warn-bg: var(--warn-bg-light);
+      --danger: var(--danger-light);
+      --danger-bg: var(--danger-bg-light);
+      --code-bg: var(--code-bg-light);
+      --shadow: 0 8px 28px rgba(2, 6, 23, 0.08);
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --brand: light-dark(var(--brand-light), var(--brand-dark));
+        --brand-strong: light-dark(var(--brand-strong-light), var(--brand-strong-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --ok: light-dark(var(--ok-light), var(--ok-dark));
+        --ok-bg: light-dark(var(--ok-bg-light), var(--ok-bg-dark));
+        --warn: light-dark(var(--warn-light), var(--warn-dark));
+        --warn-bg: light-dark(var(--warn-bg-light), var(--warn-bg-dark));
+        --danger: light-dark(var(--danger-light), var(--danger-dark));
+        --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
+        --code-bg: light-dark(var(--code-bg-light), var(--code-bg-dark));
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scrollbar-gutter: stable;
+      accent-color: var(--brand);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Cairo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 1rem;
+    }
+
+    code, pre {
+      font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      inline-size: 1px !important;
+      block-size: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .skip-link:focus {
+      position: fixed;
+      inset-block-start: 0.75rem;
+      inset-inline-start: 0.75rem;
+      z-index: 1000;
+      padding: 0.75rem 1.25rem;
+      background: var(--brand-strong);
+      color: #ffffff;
+      border-radius: var(--radius-sm);
+      text-decoration: none;
+      font-weight: 700;
+    }
+
+    :where(a:any-link, button, input, summary):focus-visible {
+      outline: 3px solid var(--brand-strong);
+      outline-offset: 3px;
+    }
+
+    .container {
+      inline-size: min(100% - 2rem, 1120px);
+      margin-inline: auto;
+    }
+
+    /* Header & Navigation */
+    .site-header {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 100;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(12px);
+      border-block-end: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.25rem;
+      padding-block: 0.75rem;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+      min-block-size: 44px;
+    }
+
+    .brand-link svg {
+      display: block;
+      inline-size: 36px;
+      block-size: 36px;
+      flex-shrink: 0;
+    }
+
+    .primary-nav {
+      margin-inline-start: auto;
+    }
+
+    .primary-nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      gap: 0.25rem 0.5rem;
+    }
+
+    .primary-nav a {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 44px;
+      padding-inline: 0.75rem;
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border-radius: var(--radius-sm);
+    }
+
+    .primary-nav a:hover {
+      color: var(--text);
+      background: var(--surface-alt);
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-block-size: 44px;
+      min-inline-size: 44px;
+      padding-inline: 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-alt);
+      border-color: var(--brand);
+    }
+
+    /* Two-state theme icon branching without relying solely on JS classes */
+    .theme-opt-dark { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .theme-opt-light { display: none; align-items: center; gap: 0.35rem; }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-opt-dark { display: none; }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-opt-light { display: inline-flex; }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-dark { display: none; }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-light { display: inline-flex; }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) .theme-opt-dark { display: inline-flex; }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) .theme-opt-light { display: none; }
+
+    /* Hero */
+    .hero {
+      padding-block: clamp(2.5rem, 6vw, 4.75rem) clamp(2rem, 5vw, 3.5rem);
+      border-block-end: 1px solid var(--border);
+      background:
+        radial-gradient(circle at 15% 15%, color-mix(in srgb, #14b8a6 14%, transparent), transparent 45%),
+        radial-gradient(circle at 85% 20%, color-mix(in srgb, #4f46e5 14%, transparent), transparent 48%);
+    }
+
+    .hero-grid {
+      display: grid;
+      gap: 1.5rem;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.28rem 0.75rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .pill-brand {
+      border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
+      color: var(--brand);
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(2rem, 4.5vw, 3.25rem);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+    }
+
+    .hero-lead {
+      margin: 0;
+      max-inline-size: 68ch;
+      font-size: clamp(1.05rem, 2vw, 1.2rem);
+      color: var(--muted);
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding-block-start: 0.5rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      min-block-size: 46px;
+      padding: 0.65rem 1.25rem;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      font-size: 0.96rem;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0d9488, #0284c7 55%, #4f46e5);
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(2, 132, 199, 0.28);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.07);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-alt);
+      border-color: var(--brand);
+    }
+
+    /* Sections */
+    .section {
+      padding-block: clamp(2.5rem, 5vw, 4rem);
+      border-block-end: 1px solid var(--border);
+    }
+
+    .section-header {
+      margin-block-end: 1.75rem;
+    }
+
+    .section-header h2 {
+      margin: 0 0 0.5rem;
+      font-size: clamp(1.5rem, 3vw, 2.1rem);
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+
+    .section-header p {
+      margin: 0;
+      color: var(--muted);
+      max-inline-size: 70ch;
+    }
+
+    /* Feature Grid with Subgrid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 0.65rem;
+    }
+
+    .card-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-self: start;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      color: var(--brand);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    .card h3 {
+      margin: 0;
+      font-size: 1.12rem;
+      line-height: 1.3;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    /* Interactive Checklist */
+    .checklist-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.9fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .checklist-shell {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .checklist-panel, .verdict-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem;
+      box-shadow: var(--shadow);
+    }
+
+    .checklist-fieldset {
+      border: 0;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .checklist-fieldset legend {
+      font-weight: 800;
+      font-size: 1.05rem;
+      margin-block-end: 0.5rem;
+      padding: 0;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.85rem;
+      padding: 0.85rem 1rem;
+      min-block-size: 48px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      cursor: pointer;
+    }
+
+    .check-row:has(input:checked) {
+      border-color: var(--ok);
+      background: color-mix(in srgb, var(--ok-bg) 55%, var(--surface));
+    }
+
+    .checkbox-custom {
+      --checkbox-size: 1.4rem;
+      --checkbox-icon-size: 0.85rem;
+      appearance: none;
+      display: inline-grid;
+      place-content: center;
+      inline-size: var(--checkbox-size);
+      block-size: var(--checkbox-size);
+      flex-shrink: 0;
+      margin-block-start: 0.15rem;
+      margin-inline: 0;
+      border: 2px solid var(--muted);
+      border-radius: 6px;
+      background: var(--surface);
+      color: #ffffff;
+      cursor: pointer;
+    }
+
+    .checkbox-custom::before {
+      content: "";
+      inline-size: var(--checkbox-icon-size);
+      block-size: var(--checkbox-icon-size);
+      background-color: currentColor;
+      mask: var(--icon-check) no-repeat center / contain;
+      -webkit-mask: var(--icon-check) no-repeat center / contain;
+      scale: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .checkbox-custom::before {
+        transition: scale 140ms ease;
+      }
+    }
+
+    .checkbox-custom:checked {
+      background: var(--ok);
+      border-color: var(--ok);
+    }
+
+    .checkbox-custom:checked::before {
+      scale: 1;
+    }
+
+    @media (forced-colors: active) {
+      .checkbox-custom::before {
+        background-color: CanvasText;
+      }
+    }
+
+    .check-text {
+      display: grid;
+      gap: 0.2rem;
+    }
+
+    .check-title {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .check-desc {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .verdict-panel {
+      position: sticky;
+      inset-block-start: 5.5rem;
+      display: grid;
+      gap: 1rem;
+    }
+
+    .verdict-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-self: start;
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    .verdict-badge.is-danger { background: var(--danger-bg); color: var(--danger); }
+    .verdict-badge.is-warn { background: var(--warn-bg); color: var(--warn); }
+    .verdict-badge.is-ok { background: var(--ok-bg); color: var(--ok); }
+
+    progress.readiness-bar {
+      inline-size: 100%;
+      block-size: 14px;
+      border-radius: 999px;
+      overflow: hidden;
+      accent-color: var(--brand);
+    }
+
+    .verdict-tips {
+      margin: 0;
+      padding-inline-start: 1.25rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+      display: grid;
+      gap: 0.4rem;
+    }
+
+    .verdict-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    /* Architecture Diagram Figure */
+    .diagram-figure {
+      margin: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      box-shadow: var(--shadow);
+    }
+
+    .diagram-scroll {
+      overflow-x: auto;
+      padding-block-end: 0.5rem;
+    }
+
+    .diagram-figure svg {
+      display: block;
+      inline-size: 100%;
+      min-inline-size: 720px;
+      block-size: auto;
+    }
+
+    .diagram-figure figcaption {
+      margin-block-start: 0.85rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+      border-block-start: 1px solid var(--border);
+      padding-block-start: 0.75rem;
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      inline-size: 100%;
+      border-collapse: collapse;
+      min-inline-size: 620px;
+    }
+
+    caption {
+      text-align: start;
+      padding: 1rem 1.25rem 0.5rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    th, td {
+      padding: 0.85rem 1rem;
+      text-align: start;
+      border-block-start: 1px solid var(--border);
+      font-size: 0.93rem;
+    }
+
+    thead th {
+      background: var(--surface-alt);
+      font-weight: 800;
+    }
+
+    .tag-yes { color: var(--ok); font-weight: 800; }
+    .tag-no { color: var(--danger); font-weight: 700; }
+    .tag-warn { color: var(--warn); font-weight: 700; }
+
+    /* Install Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.15rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      display: grid;
+      gap: 0.65rem;
+      align-content: start;
+    }
+
+    .step-num {
+      display: inline-grid;
+      place-items: center;
+      inline-size: 34px;
+      block-size: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #0d9488, #0284c7);
+      color: #ffffff;
+      font-weight: 800;
+    }
+
+    .step-card h3 {
+      margin: 0;
+      font-size: 1.06rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    .code-block {
+      margin-block-start: 1.25rem;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 1rem;
+      border-block-end: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.84rem;
+      color: #94a3b8;
+    }
+
+    .copy-btn {
+      min-block-size: 36px;
+      padding: 0.25rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 1rem 1.15rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.6;
+    }
+
+    .alert-box {
+      margin-block-start: 1.25rem;
+      padding: 1rem 1.25rem;
+      border-radius: var(--radius-sm);
+      border-inline-start: 4px solid var(--warn);
+      background: color-mix(in srgb, var(--warn-bg) 50%, var(--surface));
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    /* Footer */
+    .site-footer {
+      padding-block: 2.25rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 1rem 2rem;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .footer-links a {
+      color: var(--brand);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link">
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="vdkv-g" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#14B8A6"/>
+              <stop offset="55%" stop-color="#0284C7"/>
+              <stop offset="100%" stop-color="#4F46E5"/>
+            </linearGradient>
+          </defs>
+          <path d="M24 4L40 10.2V23.4C40 33.4 33.1 41.3 24 44.5C14.9 41.3 8 33.4 8 23.4V10.2L24 4Z" fill="url(#vdkv-g)"/>
+          <circle cx="24" cy="20.5" r="5.5" stroke="#FFFFFF" stroke-width="2.6"/>
+          <path d="M24 26V34.5M24 30.2H28.2M24 33.4H27" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="24" cy="20.5" r="1.8" fill="#FFFFFF"/>
+        </svg>
+        <span>VD-KeyVault</span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary">
+        <ul>
+          <li><a href="#checklist" data-i18n="nav.checklist">Format Checklist</a></li>
+          <li><a href="#architecture" data-i18n="nav.arch">Architecture</a></li>
+          <li><a href="#features" data-i18n="nav.features">Features</a></li>
+          <li><a href="#install" data-i18n="nav.install">Install</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-controls">
+        <button type="button" id="lang-toggle" class="icon-btn" aria-label="Switch language between English and Arabic">
+          <span id="lang-label">العربية</span>
+        </button>
+        <button type="button" id="theme-toggle" class="icon-btn">
+          <span class="theme-opt-dark">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="visually-hidden" data-i18n="theme.toDark">Switch to dark theme</span>
+          </span>
+          <span class="theme-opt-light">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="5"/>
+              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+            </svg>
+            <span class="visually-hidden" data-i18n="theme.toLight">Switch to light theme</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <p class="eyebrow">
+          <span class="pill pill-brand">v1.0.0 · arm64-v8a</span>
+          <span class="pill">Android 12–17 (API 31–37)</span>
+          <span class="pill">KernelSU · APatch · Magisk WebUI</span>
+          <span class="pill" data-i18n="hero.pillNeo">Neo Backup (Hf) Compatible</span>
+        </p>
+        <h1 id="main-content" tabindex="-1" data-i18n="hero.title">
+          Zero-Hang Android Backup &amp; Portable Keystore That Survives Format Data
+        </h1>
+        <p class="hero-lead" data-i18n="hero.lead">
+          Back up Split APKs, App Data, OhMyKeymint Portable Keystore keys, AccountManager credentials, and Android 17 ABX SSAIDs in one tap—without ever freezing KernelSU WebUI or breaking Evolution X built-in PIF / TrickyStore.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#checklist" data-i18n="hero.ctaCheck">Check If My App Is Format-Ready</a>
+          <a class="btn btn-secondary" href="https://github.com/Akramx15/vd-keyvault/blob/main/docs/GUIDE.md" target="_blank" rel="noopener" data-i18n="hero.ctaGuide">Read Full EN/AR Playbook</a>
+          <a class="btn btn-secondary" href="https://github.com/Akramx15/vd-keyvault" target="_blank" rel="noopener" data-i18n="hero.ctaGitHub">GitHub Repository</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="checklist" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="check.heading">Interactive Checklist: Is My App Ready for Format Data?</h2>
+          <p data-i18n="check.sub">
+            Verify all 7 conditions before wiping data or changing ROMs. Progress saves automatically in your browser.
+          </p>
+        </div>
+
+        <div class="checklist-shell">
+          <div class="checklist-panel">
+            <fieldset class="checklist-fieldset">
+              <legend data-i18n="check.legend">Pre-Format Verification Steps</legend>
+
+              <label class="check-row" for="chk-1">
+                <input class="checkbox-custom" type="checkbox" id="chk-1" data-tip-key="tip1">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c1t">1. OhMyKeymint v1.3.0+ is active with crash_count = 0</span>
+                  <span class="check-desc" data-i18n="check.c1d">In VD-KeyVault → OMK Keys, both OhMyKeymint Daemon and OMK Injector show Active.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-2">
+                <input class="checkbox-custom" type="checkbox" id="chk-2" data-tip-key="tip2">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c2t">2. Portable Keystore Vector module is installed &amp; enabled</span>
+                  <span class="check-desc" data-i18n="check.c2d">Bundled in extras/PortableKeystore.apk (com.akram.portablekeystore) to strip StrongBox &amp; LSKF flags.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-3">
+                <input class="checkbox-custom" type="checkbox" id="chk-3" data-tip-key="tip3">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c3t">3. App is toggled ON in OMK Scoop (and GMS Shield stays green)</span>
+                  <span class="check-desc" data-i18n="check.c3d">Auto-syncs injector.toml + Vector scope + hot-reloads while keeping GMS/GSF/Play Store locked out.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-4">
+                <input class="checkbox-custom" type="checkbox" id="chk-4" data-tip-key="tip4">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c4t">4. Cleared app data &amp; logged in fresh AFTER adding to OMK</span>
+                  <span class="check-desc" data-i18n="check.c4d">Hardware TEE keys cannot be extracted retroactively; one fresh login regenerates them inside OMK.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-5">
+                <input class="checkbox-custom" type="checkbox" id="chk-5" data-tip-key="tip5">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c5t">5. Inspector shows "Ready for Format &amp; ROM Change"</span>
+                  <span class="check-desc" data-i18n="check.c5d">Tap Inspect on the app: OMK Keys &gt; 0 (Portable, not LSKF-Bound) and HW TEE Keys = 0.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-6">
+                <input class="checkbox-custom" type="checkbox" id="chk-6" data-tip-key="tip6">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c6t">6. Backed up OMK Master Vault (_omk_vault)</span>
+                  <span class="check-desc" data-i18n="check.c6d">Saves config.toml (root_kek_seed), injector.toml, keybox.xml, keymint.dat, and boot_level_key system rows.</span>
+                </span>
+              </label>
+
+              <label class="check-row" for="chk-7">
+                <input class="checkbox-custom" type="checkbox" id="chk-7" data-tip-key="tip7">
+                <span class="check-text">
+                  <span class="check-title" data-i18n="check.c7t">7. Full snapshot created &amp; copied off internal storage (PC / USB)</span>
+                  <span class="check-desc" data-i18n="check.c7d">Snapshot includes APK + Data + Keystore + AccountManager + SSAID and is safely backed up off /sdcard.</span>
+                </span>
+              </label>
+            </fieldset>
+          </div>
+
+          <aside class="verdict-panel" aria-live="polite" aria-atomic="true">
+            <span id="verdict-badge" class="verdict-badge is-danger" data-i18n="verdict.notReady">Not Ready Yet (0 / 7)</span>
+            <progress id="readiness-progress" class="readiness-bar" max="7" value="0">0 / 7</progress>
+            <p id="verdict-summary" style="margin:0;color:var(--muted);"></p>
+            <ul id="verdict-tips" class="verdict-tips"></ul>
+            <div class="verdict-actions">
+              <button type="button" id="btn-reset-check" class="btn btn-secondary" data-i18n="check.reset">Reset Checklist</button>
+              <a class="btn btn-primary" href="https://github.com/Akramx15/vd-keyvault/blob/main/docs/GUIDE.md" target="_blank" rel="noopener" data-i18n="check.guideLink">Open Playbook</a>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="arch.heading">Zero-Hang Async &amp; Cross-Format KeyVault Architecture</h2>
+          <p data-i18n="arch.sub">
+            Built from the ground up to eliminate KernelSU serial bridge freezes while keeping every cryptographic dependency intact across Format Data and ROM flashes.
+          </p>
+        </div>
+
+        <figure class="diagram-figure">
+          <div class="diagram-scroll">
+            <svg viewBox="0 0 980 340" role="img" aria-labelledby="arch-svg-title">
+              <title id="arch-svg-title">VD-KeyVault architecture flow from KernelSU WebUI to background job runner, backup/keyvault engines, and early-boot post-fs-data apply script</title>
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+                </marker>
+                <linearGradient id="node-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#0D9488" stop-opacity="0.16"/>
+                  <stop offset="100%" stop-color="#4F46E5" stop-opacity="0.14"/>
+                </linearGradient>
+              </defs>
+
+              <!-- Box 1: WebUI -->
+              <rect x="16" y="42" width="190" height="106" rx="14" fill="url(#node-grad)" stroke="#14B8A6" stroke-width="2"/>
+              <text x="111" y="72" text-anchor="middle" fill="currentColor" font-weight="800" font-size="14">KernelSU WebUI</text>
+              <text x="111" y="94" text-anchor="middle" fill="var(--muted)" font-size="12">Offline EN / AR (RTL)</text>
+              <text x="111" y="114" text-anchor="middle" fill="var(--muted)" font-size="12">ksu.exec timeout watchdog</text>
+              <text x="111" y="132" text-anchor="middle" fill="var(--muted)" font-size="12">Chained 900ms job poll</text>
+
+              <!-- Arrow 1 -> 2 -->
+              <line x1="206" y1="95" x2="254" y2="95" stroke="#0284C7" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+              <!-- Box 2: vdkv-ctl & vdkv-jobs -->
+              <rect x="260" y="42" width="205" height="106" rx="14" fill="url(#node-grad)" stroke="#0284C7" stroke-width="2"/>
+              <text x="362" y="72" text-anchor="middle" fill="currentColor" font-weight="800" font-size="14">vdkv-ctl + vdkv-jobs</text>
+              <text x="362" y="94" text-anchor="middle" fill="var(--muted)" font-size="12">Instant job_id (&lt;100ms)</text>
+              <text x="362" y="114" text-anchor="middle" fill="var(--muted)" font-size="12">setsid nohup detached FD</text>
+              <text x="362" y="132" text-anchor="middle" fill="var(--muted)" font-size="12">Atomic status.json + Cancel</text>
+
+              <!-- Arrows 2 -> 3A & 3B -->
+              <path d="M 465 76 L 520 56" fill="none" stroke="#0284C7" stroke-width="2.5" marker-end="url(#arrow)"/>
+              <path d="M 465 114 L 520 198" fill="none" stroke="#0284C7" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+              <!-- Box 3A: Backup & Storage Engine -->
+              <rect x="526" y="16" width="218" height="122" rx="14" fill="url(#node-grad)" stroke="#14B8A6" stroke-width="2"/>
+              <text x="635" y="44" text-anchor="middle" fill="currentColor" font-weight="800" font-size="14">Backup &amp; Storage Engine</text>
+              <text x="635" y="66" text-anchor="middle" fill="var(--muted)" font-size="12">GNU tar + zstd/gzip + jq</text>
+              <text x="635" y="86" text-anchor="middle" fill="var(--muted)" font-size="12">Multi-Snapshot (SHA-256)</text>
+              <text x="635" y="106" text-anchor="middle" fill="var(--muted)" font-size="12">Split APK session install</text>
+              <text x="635" y="124" text-anchor="middle" fill="var(--muted)" font-size="12">Neo Backup (Hf) reader</text>
+
+              <!-- Box 3B: KeyVault & OMK Engine -->
+              <rect x="526" y="164" width="218" height="154" rx="14" fill="url(#node-grad)" stroke="#4F46E5" stroke-width="2"/>
+              <text x="635" y="192" text-anchor="middle" fill="currentColor" font-weight="800" font-size="14">KeyVault &amp; OMK Engine</text>
+              <text x="635" y="214" text-anchor="middle" fill="var(--muted)" font-size="12">OMK keymaster.db UID remap</text>
+              <text x="635" y="234" text-anchor="middle" fill="var(--muted)" font-size="12">boot_level_key seed sync</text>
+              <text x="635" y="254" text-anchor="middle" fill="var(--muted)" font-size="12">AccountManager CE+DE merge</text>
+              <text x="635" y="274" text-anchor="middle" fill="var(--muted)" font-size="12">Android 17 ABX SSAID fix</text>
+              <text x="635" y="294" text-anchor="middle" fill="var(--muted)" font-size="12">Vector auto-scope + GMS lock</text>
+
+              <!-- Arrow 3B -> 4 -->
+              <line x1="744" y1="240" x2="784" y2="174" stroke="#0284C7" stroke-width="2.5" marker-end="url(#arrow)"/>
+              <line x1="744" y1="78" x2="784" y2="144" stroke="#0284C7" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+              <!-- Box 4: Atomic Post-FS-Data -->
+              <rect x="790" y="88" width="174" height="148" rx="14" fill="url(#node-grad)" stroke="var(--ok)" stroke-width="2.2"/>
+              <text x="877" y="118" text-anchor="middle" fill="currentColor" font-weight="800" font-size="14">99-vdkv-apply.sh</text>
+              <text x="877" y="140" text-anchor="middle" fill="var(--muted)" font-size="12">Early post-fs-data.d</text>
+              <text x="877" y="160" text-anchor="middle" fill="var(--muted)" font-size="12">Runs before OMK / AMS</text>
+              <text x="877" y="180" text-anchor="middle" fill="var(--muted)" font-size="12">Auto rollback backup</text>
+              <text x="877" y="200" text-anchor="middle" fill="var(--muted)" font-size="12">Self-deletes after boot</text>
+              <text x="877" y="220" text-anchor="middle" fill="var(--ok)" font-weight="800" font-size="12">Format-Proof Restore</text>
+
+              <!-- Guard note bottom-left -->
+              <rect x="16" y="186" width="449" height="122" rx="14" fill="none" stroke="var(--border)" stroke-dasharray="6 5" stroke-width="1.5"/>
+              <text x="34" y="214" fill="currentColor" font-weight="800" font-size="13">Android 12–17 Hardening Rules Built In:</text>
+              <text x="34" y="236" fill="var(--muted)" font-size="12">• Isolated LD_LIBRARY_PATH per binary — never poisons /system/bin/pm or dumpsys</text>
+              <text x="34" y="256" fill="var(--muted)" font-size="12">• 64-bit jq/awk byte math — immune to mksh 32-bit (&gt;2 GiB) overflow</text>
+              <text x="34" y="276" fill="var(--muted)" font-size="12">• Zero VDLU auto-updater, zero network calls, zero app_process DEX icon storms</text>
+              <text x="34" y="296" fill="var(--muted)" font-size="12">• GMS / GSF / Play Store blocked from OMK scoop to protect EvoX PIF &amp; TrickyStore</text>
+            </svg>
+          </div>
+          <figcaption data-i18n="arch.caption">
+            Every long operation executes in a detached background job while staged Keystore, AccountManager, and SSAID mutations apply atomically during early post-fs-data before Android services boot.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="feat.heading">Engineered for Real-World Format &amp; ROM Survival</h2>
+          <p data-i18n="feat.sub">
+            Every component solves a specific failure mode observed during real Android 17 Galaxy S23 Ultra format-data migrations.
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f1b">Zero-Hang WebUI</span>
+            <h3 data-i18n="feat.f1t">Async Job Runner &amp; Instant Cancel</h3>
+            <p data-i18n="feat.f1d">Eliminates all 7 VD-Backup v1.25 WebUI freeze causes: strict ksu.exec timeouts, detached background jobs, chained 900ms status polling, live log streaming, and zero boot storms.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f2b">Portable Keystore</span>
+            <h3 data-i18n="feat.f2t">OhMyKeymint + Vector Auto-Sync</h3>
+            <p data-i18n="feat.f2d">Toggle any app in one tap to update injector.toml, auto-sync com.akram.portablekeystore in Vector Manager, and hot-reload without rebooting. Handles cross-format boot_level_key safely.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f3b">Android 17 Ready</span>
+            <h3 data-i18n="feat.f3t">AccountManager &amp; Dual-Root ABX SSAID</h3>
+            <p data-i18n="feat.f3d">Merges accounts_ce.db and accounts_de.db with aligned _id and remapped UID grants, and patches ABX binary settings_ssaid.xml while preserving Android 17's trailing &lt;namespaceHashes /&gt; element.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f4b">Neo-Style Snapshots</span>
+            <h3 data-i18n="feat.f4t">Multi-Snapshot &amp; Neo Backup (Hf) Support</h3>
+            <p data-i18n="feat.f4d">Keeps full chronological snapshot history with SHA-256 manifests and Split APK support (pm install-create/write/commit), plus reads and restores existing Neo Backup .tar.zst folders directly.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f5b">ROM Safe</span>
+            <h3 data-i18n="feat.f5t">EvoX PIF / TrickyStore Safety Shield</h3>
+            <p data-i18n="feat.f5d">Hard-blocks com.google.android.gms, com.google.android.gsf, and com.android.vending from being added to OhMyKeymint scoop so Play Integrity and TrickyStore stay untouched.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="feat.f6b">100% On-Device</span>
+            <h3 data-i18n="feat.f6t">Self-Contained arm64-v8a Toolchain</h3>
+            <p data-i18n="feat.f6d">Bundles provenance-verified GNU tar, zstd, gzip, sqlite3, jq, abx2xml, xml2abx, and openssl (14.5 MB total), plus extras/PortableKeystore.apk and SHA256SUMS flash verification—no Python required.</p>
+          </article>
+        </div>
+
+        <div class="table-wrap" style="margin-block-start:2rem;">
+          <table>
+            <caption data-i18n="tbl.caption">Feature Comparison: VD-KeyVault vs VD-Backup v1.25 vs Neo Backup</caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="tbl.colFeat">Capability</th>
+                <th scope="col">VD-KeyVault v1.0.0</th>
+                <th scope="col">VD-Backup v1.25</th>
+                <th scope="col">Neo Backup</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-i18n="tbl.r1">Zero-Hang KernelSU WebUI (Async Jobs)</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+                <td class="tag-no" data-i18n="tbl.vdFreeze">Prone to freezes</td>
+                <td class="tag-warn" data-i18n="tbl.nativeApp">Native APK</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r2">OhMyKeymint Keystore Backup + UID Remap</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r3">Cross-Format boot_level_key Vault Sync</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r4">AccountManager CE + DE Merge</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+                <td class="tag-no" data-i18n="tbl.no">No</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r5">Android 17 Dual-Root ABX SSAID</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes (Preserved)</td>
+                <td class="tag-no" data-i18n="tbl.clobbers">Strips namespaceHashes</td>
+                <td class="tag-warn" data-i18n="tbl.partial">Partial</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r6">Multi-Snapshot History + Neo (Hf) Restore</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+                <td class="tag-warn" data-i18n="tbl.partial">No Neo Hf import</td>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="tbl.r7">Offline / Zero Auto-Updater Overhead</th>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes (14.5 MB core)</td>
+                <td class="tag-no" data-i18n="tbl.vdlu">VDLU + 165 MB bloat</td>
+                <td class="tag-yes" data-i18n="tbl.yes">Yes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="inst.heading">Installation &amp; Quick Start</h2>
+          <p data-i18n="inst.sub">
+            Flash once in KernelSU / KernelSU Next / APatch / Magisk, install the bundled PortableKeystore Vector APK, and manage everything from your root manager's WebUI.
+          </p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">1</span>
+            <h3 data-i18n="inst.s1t">Flash Module Zip</h3>
+            <p data-i18n="inst.s1d">Download VD-KeyVault-v1.0.0-arm64-v8a.zip, flash it in KernelSU / APatch / Magisk (SHA256SUMS verifies automatically during install), and reboot.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">2</span>
+            <h3 data-i18n="inst.s2t">Install Companion Modules</h3>
+            <p data-i18n="inst.s2d">Install OhMyKeymint v1.3.0+ (from qwq233/OhMyKeymint) and install /data/adb/modules/vd_keyvault/extras/PortableKeystore.apk (enable in Vector Manager).</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">3</span>
+            <h3 data-i18n="inst.s3t">Onboard Apps &amp; Inspect</h3>
+            <p data-i18n="inst.s3d">Open VD-KeyVault WebUI → OMK Keys → toggle your app ON → Clear App Data &amp; login once → tap Inspect until it shows "Ready for Format".</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">4</span>
+            <h3 data-i18n="inst.s4t">Backup Vault &amp; Snapshots</h3>
+            <p data-i18n="inst.s4d">Run "Backup OMK Master Vault", create a multi-snapshot backup (APK + Data + Keystore + Accounts + SSAID), and copy your backup folder to PC/USB before formatting.</p>
+          </li>
+        </ol>
+
+        <div class="code-block">
+          <div class="code-bar">
+            <span>Build &amp; Verify Module Locally (Python 3.10+)</span>
+            <button type="button" class="copy-btn" id="copy-cmd-btn" data-i18n="inst.copy">Copy</button>
+          </div>
+          <pre><code id="build-cmd">git clone https://github.com/Akramx15/vd-keyvault.git
+cd vd-keyvault
+python3 scripts/package_module.py
+# Output: dist/VD-KeyVault-v1.0.0-arm64-v8a.zip (+ .sha256)</code></pre>
+        </div>
+
+        <div class="alert-box" role="note" data-i18n="inst.security">
+          <strong>Security Notice:</strong> Your <code>_omk_vault/config.toml</code> file contains <code>root_kek_seed</code> and <code>kak_seed</code> (the software master keys protecting your portable keystore). Keep your backup folder private, encrypted, and NEVER upload it to GitHub or public cloud shares.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:var(--text);">VD-KeyVault</strong> · Apache-2.0 License · Copyright © 2026 Akramx15<br>
+        <span data-i18n="footer.credits">Independent project crediting VD171/VD-Backup, qwq233/OhMyKeymint, Neo Backup, Termux, and rhythmcache/android-xml-converter.</span>
+      </div>
+      <ul class="footer-links">
+        <li><a href="https://github.com/Akramx15/vd-keyvault" target="_blank" rel="noopener">GitHub</a></li>
+        <li><a href="https://github.com/Akramx15/vd-keyvault/blob/main/docs/GUIDE.md" target="_blank" rel="noopener" data-i18n="footer.guide">EN/AR Playbook</a></li>
+        <li><a href="https://github.com/Akramx15/vd-keyvault/blob/main/docs/VD_BACKUP_AUDIT.md" target="_blank" rel="noopener" data-i18n="footer.audit">VD-Backup Audit</a></li>
+        <li><a href="https://github.com/Akramx15/vd-keyvault/blob/main/README.ar.md" target="_blank" rel="noopener">الدليل العربي</a></li>
+        <li><a href="https://github.com/Akramx15/vd-keyvault/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var STRINGS = {
+        en: {
+          pageTitle: "VD-KeyVault — Portable Android Keystore & Zero-Hang Backup",
+          langBtn: "العربية",
+          skip: "Skip to main content",
+          "nav.checklist": "Format Checklist",
+          "nav.arch": "Architecture",
+          "nav.features": "Features",
+          "nav.install": "Install",
+          "theme.toDark": "Switch to dark theme",
+          "theme.toLight": "Switch to light theme",
+          "hero.pillNeo": "Neo Backup (Hf) Compatible",
+          "hero.title": "Zero-Hang Android Backup & Portable Keystore That Survives Format Data",
+          "hero.lead": "Back up Split APKs, App Data, OhMyKeymint Portable Keystore keys, AccountManager credentials, and Android 17 ABX SSAIDs in one tap—without ever freezing KernelSU WebUI or breaking Evolution X built-in PIF / TrickyStore.",
+          "hero.ctaCheck": "Check If My App Is Format-Ready",
+          "hero.ctaGuide": "Read Full EN/AR Playbook",
+          "hero.ctaGitHub": "GitHub Repository",
+          "check.heading": "Interactive Checklist: Is My App Ready for Format Data?",
+          "check.sub": "Verify all 7 conditions before wiping data or changing ROMs. Progress saves automatically in your browser.",
+          "check.legend": "Pre-Format Verification Steps",
+          "check.c1t": "1. OhMyKeymint v1.3.0+ is active with crash_count = 0",
+          "check.c1d": "In VD-KeyVault → OMK Keys, both OhMyKeymint Daemon and OMK Injector show Active.",
+          "check.c2t": "2. Portable Keystore Vector module is installed & enabled",
+          "check.c2d": "Bundled in extras/PortableKeystore.apk (com.akram.portablekeystore) to strip StrongBox & LSKF flags.",
+          "check.c3t": "3. App is toggled ON in OMK Scoop (and GMS Shield stays green)",
+          "check.c3d": "Auto-syncs injector.toml + Vector scope + hot-reloads while keeping GMS/GSF/Play Store locked out.",
+          "check.c4t": "4. Cleared app data & logged in fresh AFTER adding to OMK",
+          "check.c4d": "Hardware TEE keys cannot be extracted retroactively; one fresh login regenerates them inside OMK.",
+          "check.c5t": "5. Inspector shows \"Ready for Format & ROM Change\"",
+          "check.c5d": "Tap Inspect on the app: OMK Keys > 0 (Portable, not LSKF-Bound) and HW TEE Keys = 0.",
+          "check.c6t": "6. Backed up OMK Master Vault (_omk_vault)",
+          "check.c6d": "Saves config.toml (root_kek_seed), injector.toml, keybox.xml, keymint.dat, and boot_level_key system rows.",
+          "check.c7t": "7. Full snapshot created & copied off internal storage (PC / USB)",
+          "check.c7d": "Snapshot includes APK + Data + Keystore + AccountManager + SSAID and is safely backed up off /sdcard.",
+          "check.reset": "Reset Checklist",
+          "check.guideLink": "Open Playbook",
+          "arch.heading": "Zero-Hang Async & Cross-Format KeyVault Architecture",
+          "arch.sub": "Built from the ground up to eliminate KernelSU serial bridge freezes while keeping every cryptographic dependency intact across Format Data and ROM flashes.",
+          "arch.caption": "Every long operation executes in a detached background job while staged Keystore, AccountManager, and SSAID mutations apply atomically during early post-fs-data before Android services boot.",
+          "feat.heading": "Engineered for Real-World Format & ROM Survival",
+          "feat.sub": "Every component solves a specific failure mode observed during real Android 17 Galaxy S23 Ultra format-data migrations.",
+          "feat.f1b": "Zero-Hang WebUI",
+          "feat.f1t": "Async Job Runner & Instant Cancel",
+          "feat.f1d": "Eliminates all 7 VD-Backup v1.25 WebUI freeze causes: strict ksu.exec timeouts, detached background jobs, chained 900ms status polling, live log streaming, and zero boot storms.",
+          "feat.f2b": "Portable Keystore",
+          "feat.f2t": "OhMyKeymint + Vector Auto-Sync",
+          "feat.f2d": "Toggle any app in one tap to update injector.toml, auto-sync com.akram.portablekeystore in Vector Manager, and hot-reload without rebooting. Handles cross-format boot_level_key safely.",
+          "feat.f3b": "Android 17 Ready",
+          "feat.f3t": "AccountManager & Dual-Root ABX SSAID",
+          "feat.f3d": "Merges accounts_ce.db and accounts_de.db with aligned _id and remapped UID grants, and patches ABX binary settings_ssaid.xml while preserving Android 17's trailing <namespaceHashes /> element.",
+          "feat.f4b": "Neo-Style Snapshots",
+          "feat.f4t": "Multi-Snapshot & Neo Backup (Hf) Support",
+          "feat.f4d": "Keeps full chronological snapshot history with SHA-256 manifests and Split APK support (pm install-create/write/commit), plus reads and restores existing Neo Backup .tar.zst folders directly.",
+          "feat.f5b": "ROM Safe",
+          "feat.f5t": "EvoX PIF / TrickyStore Safety Shield",
+          "feat.f5d": "Hard-blocks com.google.android.gms, com.google.android.gsf, and com.android.vending from being added to OhMyKeymint scoop so Play Integrity and TrickyStore stay untouched.",
+          "feat.f6b": "100% On-Device",
+          "feat.f6t": "Self-Contained arm64-v8a Toolchain",
+          "feat.f6d": "Bundles provenance-verified GNU tar, zstd, gzip, sqlite3, jq, abx2xml, xml2abx, and openssl (14.5 MB total), plus extras/PortableKeystore.apk and SHA256SUMS flash verification—no Python required.",
+          "tbl.caption": "Feature Comparison: VD-KeyVault vs VD-Backup v1.25 vs Neo Backup",
+          "tbl.colFeat": "Capability",
+          "tbl.yes": "Yes",
+          "tbl.no": "No",
+          "tbl.partial": "Partial",
+          "tbl.vdFreeze": "Prone to freezes",
+          "tbl.nativeApp": "Native APK",
+          "tbl.clobbers": "Strips namespaceHashes",
+          "tbl.vdlu": "VDLU + 165 MB bloat",
+          "tbl.r1": "Zero-Hang KernelSU WebUI (Async Jobs)",
+          "tbl.r2": "OhMyKeymint Keystore Backup + UID Remap",
+          "tbl.r3": "Cross-Format boot_level_key Vault Sync",
+          "tbl.r4": "AccountManager CE + DE Merge",
+          "tbl.r5": "Android 17 Dual-Root ABX SSAID",
+          "tbl.r6": "Multi-Snapshot History + Neo (Hf) Restore",
+          "tbl.r7": "Offline / Zero Auto-Updater Overhead",
+          "inst.heading": "Installation & Quick Start",
+          "inst.sub": "Flash once in KernelSU / KernelSU Next / APatch / Magisk, install the bundled PortableKeystore Vector APK, and manage everything from your root manager's WebUI.",
+          "inst.s1t": "Flash Module Zip",
+          "inst.s1d": "Download VD-KeyVault-v1.0.0-arm64-v8a.zip, flash it in KernelSU / APatch / Magisk (SHA256SUMS verifies automatically during install), and reboot.",
+          "inst.s2t": "Install Companion Modules",
+          "inst.s2d": "Install OhMyKeymint v1.3.0+ (from qwq233/OhMyKeymint) and install /data/adb/modules/vd_keyvault/extras/PortableKeystore.apk (enable in Vector Manager).",
+          "inst.s3t": "Onboard Apps & Inspect",
+          "inst.s3d": "Open VD-KeyVault WebUI → OMK Keys → toggle your app ON → Clear App Data & login once → tap Inspect until it shows \"Ready for Format\".",
+          "inst.s4t": "Backup Vault & Snapshots",
+          "inst.s4d": "Run \"Backup OMK Master Vault\", create a multi-snapshot backup (APK + Data + Keystore + Accounts + SSAID), and copy your backup folder to PC/USB before formatting.",
+          "inst.copy": "Copy",
+          "inst.copied": "Copied!",
+          "inst.security": "<strong>Security Notice:</strong> Your <code>_omk_vault/config.toml</code> file contains <code>root_kek_seed</code> and <code>kak_seed</code> (the software master keys protecting your portable keystore). Keep your backup folder private, encrypted, and NEVER upload it to GitHub or public cloud shares.",
+          "footer.credits": "Independent project crediting VD171/VD-Backup, qwq233/OhMyKeymint, Neo Backup, Termux, and rhythmcache/android-xml-converter.",
+          "footer.guide": "EN/AR Playbook",
+          "footer.audit": "VD-Backup Audit",
+          verdict: {
+            notReady: function (n, t) { return "Not Ready for Format (" + n + " / " + t + ")"; },
+            almost: function (n, t) { return "Almost Ready (" + n + " / " + t + ")"; },
+            ready: function (n, t) { return "100% Ready for Format & ROM Change (" + n + " / " + t + ")"; },
+            summaryLow: "Do NOT format yet. Complete the remaining items below so your app's keys and login session survive the wipe.",
+            summaryMid: "You are close! Finish the remaining items below—missing even one (like OMK Master Vault or copying off /sdcard) will break cross-format restore.",
+            summaryOk: "Every prerequisite is met. Your app's APK, data, portable Keystore keys, AccountManager session, and SSAID are ready to restore cleanly after Format Data or a new ROM flash.",
+            tips: {
+              tip1: "Install/enable OhMyKeymint v1.3.0+ and check OMK Keys tab until daemon + injector are Active.",
+              tip2: "Install extras/PortableKeystore.apk and enable it in Vector Manager (do NOT scope System Framework).",
+              tip3: "Toggle the app ON in OMK Keys → App Scoop Manager (never add GMS/GSF/Play Store).",
+              tip4: "Clear app data once and sign in fresh so new keys are generated inside OhMyKeymint.",
+              tip5: "Tap Inspect on the app and verify OMK Keys > 0 (Portable) and HW TEE Keys = 0.",
+              tip6: "Tap \"Backup OMK Master Vault\" in the OMK Keys tab so config.toml + boot_level_key are saved.",
+              tip7: "Create a full snapshot and copy the entire backup directory to a PC or USB drive before wiping."
+            }
+          }
+        },
+        ar: {
+          pageTitle: "VD-KeyVault — نسخ احتياطي بدون تعليق ومفاتيح AndroidKeyStore محمولة",
+          langBtn: "English",
+          skip: "الانتقال إلى المحتوى الرئيسي",
+          "nav.checklist": "قائمة الجاهزية",
+          "nav.arch": "المعمارية",
+          "nav.features": "المميزات",
+          "nav.install": "التثبيت",
+          "theme.toDark": "التبديل إلى الوضع الداكن",
+          "theme.toLight": "التبديل إلى الوضع الفاتح",
+          "hero.pillNeo": "متوافق مع نسخ Neo Backup (Hf)",
+          "hero.title": "نسخ احتياطي بلا تعليق ومفاتيح AndroidKeyStore تصمد بعد الفرمتة وتغيير الروم",
+          "hero.lead": "انسخ حزم Split APKs وبيانات التطبيقات ومفاتيح OhMyKeymint المحمولة وحسابات AccountManager ومعرّف SSAID لأندرويد 17 بضغطة واحدة — بدون تجمّد واجهة KernelSU WebUI وبدون الإضرار بـ PIF / TrickyStore المدمجين في Evolution X.",
+          "hero.ctaCheck": "تحقّق: هل تطبيقي جاهز للفرمتة؟",
+          "hero.ctaGuide": "افتح الدليل الكامل (عربي / EN)",
+          "hero.ctaGitHub": "مستودع GitHub",
+          "check.heading": "قائمة التحقق التفاعلية: هل تطبيقي جاهز لـ Format Data؟",
+          "check.sub": "تأكد من تحقق الشروط السبعة قبل الفرمتة أو تغيير الروم. يُحفظ تقدمك تلقائياً في المتصفح.",
+          "check.legend": "خطوات التحقق قبل الفرمتة",
+          "check.c1t": "1. موديول OhMyKeymint v1.3.0+ نشط وعدد الأعطال crash_count = 0",
+          "check.c1d": "في VD-KeyVault ← مفاتيح OMK، تأكد أن خدمة OhMyKeymint وحاقن Injector حالتهما «نشط».",
+          "check.c2t": "2. موديول Vector (Portable Keystore) مثبت ومفعّل",
+          "check.c2d": "مرفق داخل extras/PortableKeystore.apk (com.akram.portablekeystore) لإلغاء قيود StrongBox و LSKF.",
+          "check.c3t": "3. التطبيق مفعّل داخل OMK Scoop (ودِرع حماية GMS أخضر)",
+          "check.c3d": "تزامن تلقائي لـ injector.toml وسكوب Vector مع Hot-Reload، وحظر تلقائي لـ GMS/GSF/Play Store.",
+          "check.c4t": "4. تم مسح بيانات التطبيق وتسجيل الدخول من جديد بعد إضافته إلى OMK",
+          "check.c4d": "المفاتيح القديمة داخل الهاردوير TEE لا تُستخرج بأثر رجعي؛ تسجيل دخول نظيف واحد يُنشئها داخل OMK.",
+          "check.c5t": "5. فاحص المفاتيح (فحص) يعرض «جاهز للفرمتة وتغيير الروم»",
+          "check.c5d": "اضغط «فحص» على التطبيق: مفاتيح OMK أكبر من 0 (قابل للنقل) ومفاتيح الهاردوير HW TEE = 0.",
+          "check.c6t": "6. تم أخذ نسخة من خزينة OMK الرئيسية (_omk_vault)",
+          "check.c6d": "يحفظ config.toml (بذرة root_kek_seed) و injector.toml و keybox.xml و keymint.dat ومفاتيح النظام boot_level_key.",
+          "check.c7t": "7. تم إنشاء نسخة كاملة ونقل المجلد خارج الذاكرة الداخلية (للكمبيوتر أو فلاش USB)",
+          "check.c7d": "النسخة تشمل APK + Data + Keystore + AccountManager + SSAID ومرفوعة خارج /sdcard قبل المسح.",
+          "check.reset": "إعادة ضبط القائمة",
+          "check.guideLink": "افتح الدليل التفصيلي",
+          "arch.heading": "معمارية التنفيذ غير المتزامن وحفظ المفاتيح عبر الفرمتة",
+          "arch.sub": "مبني من الصفر للقضاء على تعليق جسر KernelSU التسلسلي مع الحفاظ على كامل سلسلة التشفير عند الفرمتة أو الانتقال لروم جديد.",
+          "arch.caption": "تعمل كل مهام النسخ والاستعادة في الخلفية بشكل منفصل، بينما تُطبّق تعديلات Keystore و AccountManager و SSAID ذرياً في مرحلة post-fs-data المبكرة قبل إقلاع خدمات أندرويد.",
+          "feat.heading": "مصمم لنجاح الاستعادة الحقيقية بعد الفرمتة وتغيير الرومات",
+          "feat.sub": "كل وحدة تعالج عائقاً حقيقياً تم اختباره عملياً على Galaxy S23 Ultra بنظام Android 17.",
+          "feat.f1b": "واجهة بلا تعليق",
+          "feat.f1t": "محرك مهام غير متزامن مع إلغاء فوري",
+          "feat.f1d": "يعالج جذور تعليق VD-Backup السبعة: مهلات زمنية لـ ksu.exec، تنفيذ منفصل بالخلفية، متابعة متسلسلة كل 900ms، سجل مباشر، وصفر أوامر تكدّس عند الفتح.",
+          "feat.f2b": "مفاتيح محمولة",
+          "feat.f2t": "إدارة OhMyKeymint ومزامنة Vector تلقائياً",
+          "feat.f2d": "فعّل أي تطبيق بضغطة واحدة لتحديث injector.toml وإضافته تلقائياً إلى سكوب PortableKeystore مع Hot-Reload بدون إعادة تشغيل، ومعالجة boot_level_key عبر الفرمتة.",
+          "feat.f3b": "جاهز لأندرويد 17",
+          "feat.f3t": "دمج AccountManager و SSAID بصيغة ABX المزدوجة",
+          "feat.f3d": "يدمج accounts_ce.db و accounts_de.db بتطابق _id وإعادة ربط UID، ويعدّل settings_ssaid.xml الثنائي مع الحفاظ الكامل على عنصر <namespaceHashes /> في أندرويد 17.",
+          "feat.f4b": "نسخ متعددة Snapshots",
+          "feat.f4t": "سجل نسخ مؤرخة + دعم Neo Backup (Hf)",
+          "feat.f4d": "يحفظ نسخاً متعددة مؤرخة مع تحقق SHA-256 وتثبيت Split APKs عبر pm install-create/write/commit، كما يكتشف ويستعيد مجلدات Neo Backup (.tar.zst) مباشرة.",
+          "feat.f5b": "آمن مع الرومات",
+          "feat.f5t": "درع حماية PIF و TrickyStore في Evolution X",
+          "feat.f5d": "يمنع تلقائياً إضافة com.google.android.gms و com.google.android.gsf و com.android.vending إلى OhMyKeymint حتى لا تتعطل شهادة Play Integrity.",
+          "feat.f6b": "100% على الجوال",
+          "feat.f6t": "أدوات arm64-v8a مدمجة وموثّقة المصدر",
+          "feat.f6d": "يدمج GNU tar و zstd و gzip و sqlite3 و jq و abx2xml و xml2abx و openssl (بحجم 14.5 ميجابايت فقط) مع PortableKeystore.apk وفحص SHA256SUMS بدون حاجة لـ Python.",
+          "tbl.caption": "مقارنة المميزات: VD-KeyVault مقابل VD-Backup v1.25 مقابل Neo Backup",
+          "tbl.colFeat": "الميزة",
+          "tbl.yes": "نعم",
+          "tbl.no": "لا",
+          "tbl.partial": "جزئي",
+          "tbl.vdFreeze": "عرضة للتعليق",
+          "tbl.nativeApp": "تطبيق أندرويد",
+          "tbl.clobbers": "يحذف namespaceHashes",
+          "tbl.vdlu": "VDLU + 165MB إضافات",
+          "tbl.r1": "واجهة KernelSU WebUI بلا تعليق (مهام غير متزامنة)",
+          "tbl.r2": "نسخ واستعادة مفاتيح OhMyKeymint مع إعادة ربط UID",
+          "tbl.r3": "مزامنة boot_level_key للنجاة عبر الفرمتة",
+          "tbl.r4": "نسخ ودمج حسابات AccountManager (CE + DE)",
+          "tbl.r5": "دعم SSAID ثنائي الجذر (ABX) لأندرويد 17",
+          "tbl.r6": "نسخ متعددة Snapshots + استعادة Neo Backup (Hf)",
+          "tbl.r7": "عمل محلي كامل بدون محدّث تلقائي (VDLU)",
+          "inst.heading": "التثبيت والتشغيل السريع",
+          "inst.sub": "فلّش الموديول مرة واحدة عبر KernelSU / KernelSU Next / APatch / Magisk، ثبّت موديول PortableKeystore المرفق، وأدِر كل شيء من واجهة الويب.",
+          "inst.s1t": "1. تفليش الموديول",
+          "inst.s1d": "حمّل VD-KeyVault-v1.0.0-arm64-v8a.zip وفلّشه عبر مدير الروت (يتم التحقق تلقائياً من SHA256SUMS) ثم أعد التشغيل.",
+          "inst.s2t": "2. تثبيت الموديولات المكملة",
+          "inst.s2d": "ثبّت OhMyKeymint v1.3.0+ من qwq233/OhMyKeymint، وثبّت الحزمة المرفقة extras/PortableKeystore.apk وفعّلها في Vector Manager.",
+          "inst.s3t": "3. تجهيز التطبيقات والفحص",
+          "inst.s3d": "افتح واجهة VD-KeyVault ← مفاتيح OMK ← فعّل التطبيق ← امسح بياناته وسجّل الدخول مرة واحدة ← اضغط «فحص» للتأكد أنه جاهز للفرمتة.",
+          "inst.s4t": "4. نسخ الخزينة والنسخ الاحتياطية",
+          "inst.s4d": "نفّذ «نسخ خزينة OMK الرئيسية» ثم أنشئ نسخة كاملة للتطبيقات وانقل المجلد للكمبيوتر أو فلاش USB قبل Format Data.",
+          "inst.copy": "نسخ",
+          "inst.copied": "تم النسخ!",
+          "inst.security": "<strong>تنبيه أمان مهم:</strong> يحتوي الملف <code>_omk_vault/config.toml</code> على <code>root_kek_seed</code> و <code>kak_seed</code> (المفاتيح الرئيسية لمفاتيحك المحمولة). احتفظ بمجلد النسخ خاصاً ومشفّراً، ولا ترفعه أبداً على GitHub أو روابط مشاركة عامة.",
+          "footer.credits": "مشروع مستقل يوجّه الشكر لمشاريع VD171/VD-Backup و qwq233/OhMyKeymint و Neo Backup و Termux و rhythmcache/android-xml-converter.",
+          "footer.guide": "الدليل الكامل EN/AR",
+          "footer.audit": "تقرير فحص VD-Backup",
+          verdict: {
+            notReady: function (n, t) { return "غير جاهز للفرمتة بعد (" + n + " / " + t + ")"; },
+            almost: function (n, t) { return "اقتربت من الجاهزية (" + n + " / " + t + ")"; },
+            ready: function (n, t) { return "جاهز 100% للفرمتة وتغيير الروم (" + n + " / " + t + ")"; },
+            summaryLow: "لا تقم بالفرمتة الآن. أكمل الخطوات المتبقية أدناه لضمان نجاة المفاتيح وجلسة الدخول.",
+            summaryMid: "بقي القليل! أكمل العناصر المتبقية — نسيان خطوة واحدة (مثل خزينة OMK أو نقل المجلد خارج الذاكرة) يمنع الاستعادة بعد الفرمتة.",
+            summaryOk: "جميع الشروط مكتملة بنجاح. تطبيقك جاهز للاستعادة الكاملة (APK + البيانات + Keystore + AccountManager + SSAID) بعد Format Data أو تثبيت روم جديد.",
+            tips: {
+              tip1: "ثبّت وفعّل OhMyKeymint v1.3.0+ وتحقق في تبويب «مفاتيح OMK» أن الخدمة والحاقن نشطان.",
+              tip2: "ثبّت extras/PortableKeystore.apk وفعّله داخل Vector Manager (لا تضف System Framework أبداً).",
+              tip3: "فعّل التطبيق في «إدارة تطبيقات OMK Scoop» وتأكد أن GMS/GSF/Play Store غير مضافة.",
+              tip4: "امسح بيانات التطبيق مرة واحدة وسجّل الدخول من جديد لتوليد المفاتيح داخل OhMyKeymint.",
+              tip5: "اضغط «فحص» على التطبيق وتأكد أن مفاتيح OMK > 0 (قابل للنقل) ومفاتيح الهاردوير = 0.",
+              tip6: "اضغط «نسخ خزينة OMK الرئيسية» لحفظ config.toml و boot_level_key.",
+              tip7: "أنشئ نسخة احتياطية كاملة وانقل مجلد النسخ بالكامل إلى الكمبيوتر أو فلاش USB قبل الفرمتة."
+            }
+          }
+        }
+      };
+
+      var THEME_KEY = "vdkv-docs-theme";
+      var LANG_KEY = "vdkv-docs-lang";
+      var CHECK_KEY = "vdkv-docs-checklist-v1";
+      var metaScheme = document.querySelector('meta[name="color-scheme"]');
+      var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
+      var checkboxes = Array.prototype.slice.call(document.querySelectorAll('.checklist-fieldset input[type="checkbox"]'));
+      var announcer = document.getElementById("live-announcer");
+
+      function getLang() {
+        return document.documentElement.lang === "ar" ? "ar" : "en";
+      }
+
+      function applyLang(lang) {
+        var dict = STRINGS[lang] || STRINGS.en;
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+        document.title = dict.pageTitle;
+        var labelEl = document.getElementById("lang-label");
+        if (labelEl) labelEl.textContent = dict.langBtn;
+
+        var nodes = document.querySelectorAll("[data-i18n]");
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute("data-i18n");
+          if (Object.prototype.hasOwnProperty.call(dict, key)) {
+            if (key === "inst.security") {
+              nodes[i].innerHTML = dict[key];
+            } else {
+              nodes[i].textContent = dict[key];
+            }
+          }
+        }
+        try { localStorage.setItem(LANG_KEY, lang); } catch (_) {}
+        updateChecklistUI();
+      }
+
+      function getRenderedScheme() {
+        var stored = null;
+        try { stored = localStorage.getItem(THEME_KEY); } catch (_) {}
+        if (stored === "dark" || stored === "light") return stored;
+        return darkMq.matches ? "dark" : "light";
+      }
+
+      function syncThemeMeta() {
+        var stored = null;
+        try { stored = localStorage.getItem(THEME_KEY); } catch (_) {}
+        metaScheme.content = (stored === "dark" || stored === "light") ? stored : "light dark";
+      }
+
+      document.getElementById("theme-toggle").addEventListener("click", function () {
+        var current = getRenderedScheme();
+        var target = current === "dark" ? "light" : "dark";
+        var sys = darkMq.matches ? "dark" : "light";
+        try {
+          if (target === sys) {
+            localStorage.removeItem(THEME_KEY);
+          } else {
+            localStorage.setItem(THEME_KEY, target);
+          }
+        } catch (_) {}
+        metaScheme.content = target === sys ? "light dark" : target;
+      });
+
+      darkMq.addEventListener("change", syncThemeMeta);
+      window.addEventListener("storage", function (ev) {
+        if (ev.key === THEME_KEY) syncThemeMeta();
+        if (ev.key === LANG_KEY && (ev.newValue === "ar" || ev.newValue === "en")) {
+          applyLang(ev.newValue);
+        }
+      });
+
+      document.getElementById("lang-toggle").addEventListener("click", function () {
+        applyLang(getLang() === "ar" ? "en" : "ar");
+      });
+
+      function loadChecklistState() {
+        try {
+          var raw = localStorage.getItem(CHECK_KEY);
+          if (!raw) return;
+          var saved = JSON.parse(raw);
+          checkboxes.forEach(function (cb) {
+            cb.checked = Boolean(saved[cb.id]);
+          });
+        } catch (_) {}
+      }
+
+      function saveChecklistState() {
+        var obj = {};
+        checkboxes.forEach(function (cb) { obj[cb.id] = cb.checked; });
+        try { localStorage.setItem(CHECK_KEY, JSON.stringify(obj)); } catch (_) {}
+      }
+
+      function updateChecklistUI() {
+        var lang = getLang();
+        var v = STRINGS[lang].verdict;
+        var total = checkboxes.length;
+        var checked = 0;
+        var remainingTips = [];
+        checkboxes.forEach(function (cb) {
+          if (cb.checked) {
+            checked++;
+          } else {
+            var tk = cb.getAttribute("data-tip-key");
+            if (tk && v.tips[tk]) remainingTips.push(v.tips[tk]);
+          }
+        });
+
+        var badge = document.getElementById("verdict-badge");
+        var prog = document.getElementById("readiness-progress");
+        var summary = document.getElementById("verdict-summary");
+        var tipsEl = document.getElementById("verdict-tips");
+
+        prog.value = checked;
+        prog.textContent = checked + " / " + total;
+
+        badge.classList.remove("is-danger", "is-warn", "is-ok");
+        if (checked === total) {
+          badge.classList.add("is-ok");
+          badge.textContent = v.ready(checked, total);
+          summary.textContent = v.summaryOk;
+        } else if (checked >= 4) {
+          badge.classList.add("is-warn");
+          badge.textContent = v.almost(checked, total);
+          summary.textContent = v.summaryMid;
+        } else {
+          badge.classList.add("is-danger");
+          badge.textContent = v.notReady(checked, total);
+          summary.textContent = v.summaryLow;
+        }
+
+        tipsEl.innerHTML = "";
+        remainingTips.forEach(function (text) {
+          var li = document.createElement("li");
+          li.textContent = text;
+          tipsEl.appendChild(li);
+        });
+      }
+
+      checkboxes.forEach(function (cb) {
+        cb.addEventListener("change", function () {
+          saveChecklistState();
+          updateChecklistUI();
+        });
+      });
+
+      document.getElementById("btn-reset-check").addEventListener("click", function () {
+        checkboxes.forEach(function (cb) { cb.checked = false; });
+        saveChecklistState();
+        updateChecklistUI();
+      });
+
+      document.getElementById("copy-cmd-btn").addEventListener("click", function () {
+        var btn = this;
+        var code = document.getElementById("build-cmd").textContent;
+        var lang = getLang();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(function () {
+            btn.textContent = STRINGS[lang]["inst.copied"];
+            announcer.textContent = STRINGS[lang]["inst.copied"];
+            setTimeout(function () {
+              btn.textContent = STRINGS[getLang()]["inst.copy"];
+            }, 1800);
+          });
+        }
+      });
+
+      loadChecklistState();
+      applyLang(getLang());
+      syncThemeMeta();
+    })();
+  </script>
+</body>
+</html>

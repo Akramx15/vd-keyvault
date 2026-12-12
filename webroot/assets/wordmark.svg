@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 40" fill="none" role="img" aria-label="VD-KeyVault">
+  <defs>
+    <linearGradient id="vdkv-wm-grad" x1="2" y1="2" x2="34" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="55%" stop-color="#0284C7"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 3L31 8V18.8C31 27 25.4 33.5 18 36.2C10.6 33.5 5 27 5 18.8V8L18 3Z" fill="url(#vdkv-wm-grad)"/>
+  <circle cx="18" cy="16.5" r="4.4" stroke="#FFFFFF" stroke-width="2.2"/>
+  <path d="M18 21V28M18 24.5H21.4M18 27.1H20.4" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+  <circle cx="18" cy="16.5" r="1.4" fill="#FFFFFF"/>
+  <text x="42" y="25.5" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" font-weight="700" letter-spacing="-0.3" fill="currentColor">VD-KeyVault</text>
+</svg>

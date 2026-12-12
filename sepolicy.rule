@@ -1,0 +1,13 @@
+# ==============================================================================
+#  VD-KeyVault :: SELinux Policy Rules
+#  Author: Akramx15
+#  Credits: upstream VD171/VD-Backup & qwq233/OhMyKeymint
+# ==============================================================================
+# No custom SELinux policy transitions are required by VD-KeyVault:
+# - All on-device backup, restore, and KeyVault scripts execute inside the root
+#   manager's privileged root domain (su / magisk / ksu).
+# - OhMyKeymint manages its own keystore domain rules via its own module's
+#   sepolicy.rule (/data/adb/modules/oh_my_keymint/sepolicy.rule).
+# - Post-fs-data restore staging (/data/adb/post-fs-data.d/99-vdkv-apply.sh)
+#   runs in early-boot root context and restores stock SELinux file labels via
+#   restorecon / chcon on keymaster.db, accounts_de.db, and settings_ssaid.xml.

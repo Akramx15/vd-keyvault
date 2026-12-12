@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>VD-KeyVault</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('vdkv_theme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (t === 'dark' || t === 'light') {
+          if (meta) meta.content = t;
+          document.documentElement.dataset.theme = t;
+        } else {
+          if (meta) meta.content = 'light dark';
+          delete document.documentElement.dataset.theme;
+        }
+        var l = localStorage.getItem('vdkv_lang');
+        if (l === 'ar' || (!l && (navigator.language || '').toLowerCase().indexOf('ar') === 0)) {
+          document.documentElement.lang = 'ar';
+          document.documentElement.dir = 'rtl';
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34">
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <span class="brand-name" data-i18n="app.name">VD-KeyVault</span>
+              <span id="env-pill" class="env-pill" hidden></span>
+            </div>
+            <span class="brand-sub" data-i18n="app.subtitle">Portable Keystore &amp; Snapshot Backup</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="active-job-pill" class="job-live-pill" hidden aria-live="polite">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="active-job-pill-text">0%</span>
+          </button>
+          <button type="button" id="btn-lang-toggle" class="icon-chip" aria-label="Switch language" data-i18n-aria="header.langToggle">
+            <span id="lang-chip-label">AR</span>
+          </button>
+          <button type="button" id="btn-theme-toggle" class="icon-chip icon-only" aria-label="Switch theme" data-i18n-aria="header.themeToggle">
+            <svg class="icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Global Pending Reboot Banner -->
+    <section id="reboot-banner" class="reboot-banner" hidden aria-live="polite">
+      <div class="reboot-banner-inner">
+        <div class="reboot-banner-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 9.54 13M22 4v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 10A10 10 0 0 0 12 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="reboot-banner-copy">
+          <strong data-i18n="banner.rebootTitle">Reboot required to apply staged restore</strong>
+          <p data-i18n="banner.rebootBody">Keystore, AccountManager, or SSAID updates are staged for next boot. Reboot now to activate them safely.</p>
+        </div>
+        <button type="button" id="btn-reboot-now" class="btn btn-danger btn-sm" data-i18n="banner.rebootBtn">Reboot Now</button>
+      </div>
+    </section>
+
+    <!-- Main Views Container -->
+    <main class="main-content" id="main-content">
+      <!-- TAB 1: APPS & BACKUP -->
+      <section id="view-apps" class="view-section" data-view="apps" aria-label="Apps and Backup">
+        <!-- Active Destination Strip -->
+        <div class="dest-strip card-tonal">
+          <div class="dest-strip-info">
+            <span class="dest-strip-label" data-i18n="apps.destBarLabel">Destination</span>
+            <code id="apps-active-folder" class="path-code" dir="ltr">/sdcard/Download/VDKeyVault</code>
+          </div>
+          <button type="button" id="btn-apps-change-folder" class="btn btn-ghost btn-sm" data-i18n="apps.changeFolder">Change</button>
+        </div>
+
+        <!-- Sticky Search + Filter Chips + Selection Toolbar -->
+        <div class="controls-bar">
+          <div class="search-field">
+            <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" id="apps-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="apps.searchPlaceholder" placeholder="Search apps or package ID...">
+            <button type="button" id="apps-search-clear" class="search-clear" hidden aria-label="Clear search">&times;</button>
+          </div>
+
+          <div class="chips-row" role="group" aria-label="App filters">
+            <button type="button" class="filter-chip" data-filter="all" aria-pressed="true" data-i18n="apps.filterAll">All</button>
+            <button type="button" class="filter-chip" data-filter="user" aria-pressed="false" data-i18n="apps.filterUser">User</button>
+            <button type="button" class="filter-chip" data-filter="omk" aria-pressed="false" data-i18n="apps.filterOmk">In OMK</button>
+            <button type="button" class="filter-chip" data-filter="backedup" aria-pressed="false" data-i18n="apps.filterBackedUp">Has Backup</button>
+            <button type="button" class="filter-chip" data-filter="system" aria-pressed="false" data-i18n="apps.filterSystem">System</button>
+          </div>
+
+          <div class="selection-bar">
+            <span id="apps-count-label" class="meta-text">0 apps</span>
+            <div class="selection-actions">
+              <button type="button" id="btn-select-all" class="btn btn-ghost btn-xs" data-i18n="apps.selectAll">Select All</button>
+              <button type="button" id="btn-clear-selection" class="btn btn-ghost btn-xs" data-i18n="apps.clearSelection">Clear</button>
+              <button type="button" id="btn-apps-refresh" class="btn btn-ghost btn-xs" data-i18n="app.refresh">Refresh</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- App Cards List -->
+        <div id="apps-list" class="card-list" role="list"></div>
+
+        <!-- Floating Action Button for Multi-Select Backup -->
+        <div id="apps-fab-wrap" class="fab-wrap" hidden>
+          <button type="button" id="btn-backup-selected" class="fab-btn">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="btn-backup-selected-label">Backup Selected (0)</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 2: RESTORE & FOLDERS -->
+      <section id="view-restore" class="view-section" data-view="restore" hidden aria-label="Restore and Folders">
+        <div class="card folder-hero">
+          <div class="folder-hero-top">
+            <div>
+              <span class="eyebrow" data-i18n="restore.folderCardTitle">Active Backup Folder</span>
+              <code id="restore-active-folder" class="path-code path-code-lg" dir="ltr">/sdcard/Download/VDKeyVault</code>
+            </div>
+            <span id="restore-folder-badge" class="badge badge-accent">VD-KeyVault</span>
+          </div>
+          <div class="folder-hero-meta">
+            <span id="restore-folder-stats" class="meta-text"></span>
+            <div class="inline-actions">
+              <button type="button" id="btn-open-folder-picker" class="btn btn-primary btn-sm">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                <span data-i18n="restore.pickFolder">Browse Folders</span>
+              </button>
+              <button type="button" id="btn-restore-rescan" class="btn btn-tonal btn-sm" data-i18n="restore.rescan">Rescan</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="search-field">
+            <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" id="restore-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="restore.searchPlaceholder" placeholder="Search backed-up apps...">
+          </div>
+        </div>
+
+        <div id="restore-list" class="card-list" role="list"></div>
+      </section>
+
+      <!-- TAB 3: KEYVAULT / OHMYKEYMINT -->
+      <section id="view-keyvault" class="view-section" data-view="keyvault" hidden aria-label="KeyVault and OhMyKeymint">
+        <div class="section-header">
+          <h2 class="section-title" data-i18n="omk.healthTitle">KeyVault &amp; OhMyKeymint Health</h2>
+          <button type="button" id="btn-omk-refresh" class="btn btn-ghost btn-xs" data-i18n="app.refresh">Refresh</button>
+        </div>
+
+        <!-- Health Dashboard Grid -->
+        <div id="omk-health-grid" class="health-grid"></div>
+
+        <!-- Master OMK Vault Actions -->
+        <div class="card vault-actions-card">
+          <div class="vault-actions-head">
+            <h3 class="card-title" data-i18n="omk.masterActions">Master OMK Vault</h3>
+            <span id="omk-scoop-summary" class="meta-text"></span>
+          </div>
+          <div class="vault-actions-row">
+            <button type="button" id="btn-omk-backup-vault" class="btn btn-primary">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span data-i18n="omk.backupVault">Backup OMK Master Vault</span>
+            </button>
+            <button type="button" id="btn-omk-restore-vault" class="btn btn-tonal">
+              <span data-i18n="omk.restoreVault">Restore OMK Master Vault</span>
+            </button>
+            <button type="button" id="btn-omk-hot-reload" class="btn btn-ghost">
+              <span data-i18n="omk.hotReload">Hot-Reload OMK</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- App Scoop Manager -->
+        <div class="card scoop-card">
+          <div class="scoop-head">
+            <h3 class="card-title" data-i18n="omk.scoopTitle">App Scoop Manager</h3>
+            <p class="meta-text" data-i18n="omk.scoopHint">Toggle an app to sync OhMyKeymint injector.toml + Vector Portable Keystore scope and hot-reload without rebooting.</p>
+          </div>
+          <div class="search-field">
+            <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" id="omk-scoop-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="omk.scoopSearchPlaceholder" placeholder="Filter apps to add or remove from OMK...">
+          </div>
+          <div id="omk-scoop-list" class="scoop-list" role="list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: JOBS & SETTINGS -->
+      <section id="view-jobs" class="view-section" data-view="jobs" hidden aria-label="Jobs and Settings">
+        <div class="section-header">
+          <h2 class="section-title" data-i18n="jobs.activeTitle">Active &amp; Recent Jobs</h2>
+          <button type="button" id="btn-jobs-refresh" class="btn btn-ghost btn-xs" data-i18n="app.refresh">Refresh</button>
+        </div>
+
+        <div id="jobs-list" class="card-list" role="list"></div>
+
+        <!-- Settings Card -->
+        <div class="card settings-card">
+          <h2 class="section-title" data-i18n="settings.title">Module Settings</h2>
+          <form id="settings-form" class="settings-grid">
+            <div class="form-row">
+              <label for="set-backup-dir" data-i18n="settings.backupDir">Default Backup Directory</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-backup-dir" dir="ltr" spellcheck="false">
+                <button type="button" id="btn-settings-browse" class="btn btn-tonal btn-sm" data-i18n="restore.pickFolder">Browse</button>
+              </div>
+            </div>
+
+            <div class="form-row-split">
+              <div class="form-row">
+                <label for="set-compression" data-i18n="settings.compression">Default Compression</label>
+                <select id="set-compression">
+                  <option value="zstd" data-i18n="backupModal.compZstd">Zstd (Fast)</option>
+                  <option value="gzip" data-i18n="backupModal.compGzip">Gzip</option>
+                  <option value="none" data-i18n="backupModal.compNone">None</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="set-keep-snapshots" data-i18n="settings.keepSnapshots">Keep Last N Snapshots</label>
+                <input type="number" id="set-keep-snapshots" min="1" max="50" step="1" value="5">
+              </div>
+            </div>
+
+            <div class="form-row-split">
+              <div class="form-row">
+                <label for="set-language" data-i18n="settings.language">Language</label>
+                <select id="set-language">
+                  <option value="auto" data-i18n="settings.langAuto">Auto</option>
+                  <option value="en" data-i18n="settings.langEn">English (LTR)</option>
+                  <option value="ar" data-i18n="settings.langAr">العربية (RTL)</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="set-theme" data-i18n="settings.theme">Appearance Theme</label>
+                <select id="set-theme">
+                  <option value="auto" data-i18n="settings.themeAuto">System (Auto)</option>
+                  <option value="dark" data-i18n="settings.themeDark">Dark</option>
+                  <option value="light" data-i18n="settings.themeLight">Light</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" data-i18n="app.save">Save</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Diagnostics Card -->
+        <div class="card diagnostics-card">
+          <div class="diag-head">
+            <div>
+              <h3 class="card-title" data-i18n="settings.diagnosticsTitle">Self-Test &amp; Diagnostics</h3>
+              <p class="meta-text" data-i18n="settings.diagnosticsDesc">Verify arm64 binaries, SQLite, ABX tools, storage permissions, and OhMyKeymint health.</p>
+            </div>
+            <button type="button" id="btn-run-selftest" class="btn btn-tonal" data-i18n="settings.runSelfTest">Run Self-Test</button>
+          </div>
+          <div id="selftest-results" class="selftest-results" hidden></div>
+        </div>
+
+        <p class="about-footer" data-i18n="settings.about">VD-KeyVault v1.0.0 — Zero-hang KernelSU WebUI.</p>
+      </section>
+    </main>
+
+    <!-- Thumb-Friendly Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button type="button" class="nav-item" data-nav="apps" aria-current="page">
+        <span class="nav-pill">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav.apps">Backup</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="restore">
+        <span class="nav-pill">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav.restore">Restore</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="keyvault">
+        <span class="nav-pill">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10.5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 12.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </span>
+        <span class="nav-label" data-i18n="nav.keyvault">OMK Keys</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="jobs">
+        <span class="nav-pill">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3m-2.6-6.4-2.1 2.1M7.7 16.3l-2.1 2.1m12.8 0-2.1-2.1M7.7 7.7 5.6 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span id="nav-jobs-dot" class="nav-badge-dot" hidden></span>
+        </span>
+        <span class="nav-label" data-i18n="nav.jobs">Jobs</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: BACKUP BOTTOM SHEET -->
+  <dialog id="backup-dialog" class="sheet-dialog" closedby="any" aria-labelledby="backup-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="dialog-header">
+      <div>
+        <h1 id="backup-dialog-title" class="dialog-title" data-i18n="backupModal.title">Configure Backup</h1>
+        <p id="backup-dialog-subtitle" class="meta-text"></p>
+      </div>
+      <button type="button" class="icon-close" data-close-dialog="backup-dialog" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="dest-strip card-tonal">
+        <div class="dest-strip-info">
+          <span class="dest-strip-label" data-i18n="backupModal.destination">Destination Folder</span>
+          <code id="backup-modal-folder" class="path-code" dir="ltr"></code>
+        </div>
+        <button type="button" id="btn-backup-modal-folder" class="btn btn-ghost btn-sm" data-i18n="apps.changeFolder">Change</button>
+      </div>
+
+      <fieldset class="option-group">
+        <legend data-i18n="backupModal.snapshotMode">Snapshot Mode</legend>
+        <div class="radio-cards">
+          <label class="radio-card">
+            <input type="radio" name="backup-mode" value="new_snapshot" checked>
+            <span class="radio-card-body">
+              <strong data-i18n="backupModal.modeNew">New Snapshot (Keep Old)</strong>
+              <small data-i18n="backupModal.modeNewDesc">Saves a dated snapshot without overwriting history</small>
+            </span>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="backup-mode" value="overwrite_latest">
+            <span class="radio-card-body">
+              <strong data-i18n="backupModal.modeOverwrite">Overwrite Latest</strong>
+              <small data-i18n="backupModal.modeOverwriteDesc">Replaces the newest snapshot for each selected app</small>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="form-row">
+        <label for="backup-label-input" data-i18n="backupModal.labelTitle">Snapshot Tag / Label (optional)</label>
+        <input type="text" id="backup-label-input" maxlength="40" data-i18n-placeholder="backupModal.labelPlaceholder" placeholder="e.g. before-rom-flash">
+      </div>
+
+      <fieldset class="option-group">
+        <legend data-i18n="backupModal.partsTitle">Data &amp; Keystore Parts</legend>
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partApk">APK (incl. Split APKs)</strong><small data-i18n="backupModal.partApkDesc">Base APK + all config/ABI split APKs</small></span>
+            <input type="checkbox" id="opt-bk-apk" class="switch" checked>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partData">App Data (CE)</strong><small data-i18n="backupModal.partDataDesc">Private /data/data (excludes cache)</small></span>
+            <input type="checkbox" id="opt-bk-data" class="switch" checked>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partExt">External Data / OBB</strong><small data-i18n="backupModal.partExtDesc">/sdcard/Android/data &amp; obb</small></span>
+            <input type="checkbox" id="opt-bk-ext" class="switch">
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partDe">Device-Protected (DE)</strong><small data-i18n="backupModal.partDeDesc">/data/user_de/0 credential-free storage</small></span>
+            <input type="checkbox" id="opt-bk-de" class="switch" checked>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partKeystore">Keystore (OhMyKeymint)</strong><small data-i18n="backupModal.partKeystoreDesc">Portable OMK keys + master seed metadata</small></span>
+            <input type="checkbox" id="opt-bk-keystore" class="switch" checked>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partAccounts">AccountManager</strong><small data-i18n="backupModal.partAccountsDesc">accounts_ce &amp; accounts_de credentials</small></span>
+            <input type="checkbox" id="opt-bk-accounts" class="switch" checked>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong data-i18n="backupModal.partSsaid">SSAID</strong><small data-i18n="backupModal.partSsaidDesc">Per-app Android ID (Android 17 ABX safe)</small></span>
+            <input type="checkbox" id="opt-bk-ssaid" class="switch" checked>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="option-group">
+        <legend data-i18n="backupModal.compressionTitle">Compression</legend>
+        <div class="segmented" role="radiogroup">
+          <label class="seg-item"><input type="radio" name="backup-compression" value="zstd" checked><span data-i18n="backupModal.compZstd">Zstd (Fast)</span></label>
+          <label class="seg-item"><input type="radio" name="backup-compression" value="gzip"><span data-i18n="backupModal.compGzip">Gzip</span></label>
+          <label class="seg-item"><input type="radio" name="backup-compression" value="none"><span data-i18n="backupModal.compNone">None</span></label>
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-ghost" data-close-dialog="backup-dialog" data-i18n="app.cancel">Cancel</button>
+      <button type="button" id="btn-confirm-backup" class="btn btn-primary" autofocus data-i18n="backupModal.startBtn">Start Backup Job</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL 2: RESTORE SNAPSHOT BOTTOM SHEET -->
+  <dialog id="restore-dialog" class="sheet-dialog" closedby="any" aria-labelledby="restore-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="dialog-header">
+      <div>
+        <h1 id="restore-dialog-title" class="dialog-title" data-i18n="restoreModal.title">Restore Snapshot</h1>
+        <p id="restore-dialog-subtitle" class="meta-text" dir="ltr"></p>
+      </div>
+      <button type="button" class="icon-close" data-close-dialog="restore-dialog" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="dialog-body">
+      <div id="restore-neo-notice" class="callout callout-info" hidden data-i18n="restoreModal.neoNotice"></div>
+      <fieldset class="option-group">
+        <legend data-i18n="restoreModal.selectParts">Choose parts to restore</legend>
+        <div id="restore-parts-list" class="toggle-list"></div>
+      </fieldset>
+      <div id="restore-reboot-hint" class="callout callout-warn" hidden data-i18n="restoreModal.rebootHint"></div>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-ghost" data-close-dialog="restore-dialog" data-i18n="app.cancel">Cancel</button>
+      <button type="button" id="btn-confirm-restore" class="btn btn-primary" autofocus data-i18n="restoreModal.startBtn">Start Restore Job</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL 3: INTERACTIVE FOLDER PICKER -->
+  <dialog id="folder-dialog" class="sheet-dialog sheet-tall" closedby="any" aria-labelledby="folder-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="dialog-header">
+      <h1 id="folder-dialog-title" class="dialog-title" data-i18n="folderPicker.title">Choose Backup Folder</h1>
+      <button type="button" class="icon-close" data-close-dialog="folder-dialog" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="folder-bookmarks-wrap">
+        <span class="eyebrow" data-i18n="folderPicker.bookmarks">Saved Bookmarks</span>
+        <div id="folder-bookmarks-list" class="chips-row"></div>
+      </div>
+
+      <form id="folder-jump-form" class="input-with-btn">
+        <input type="text" id="folder-path-input" dir="ltr" spellcheck="false" data-i18n-placeholder="folderPicker.customPathPlaceholder" placeholder="/sdcard/Download/...">
+        <button type="submit" class="btn btn-tonal btn-sm" data-i18n="folderPicker.go">Go</button>
+      </form>
+
+      <div id="folder-current-meta" class="folder-meta-strip"></div>
+      <div id="folder-subdirs-list" class="folder-list" role="list"></div>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" id="btn-folder-bookmark-toggle" class="btn btn-ghost" data-i18n="folderPicker.saveBookmark">Bookmark</button>
+      <button type="button" id="btn-folder-select" class="btn btn-primary" autofocus data-i18n="folderPicker.setActive">Use This Folder</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL 4: APP KEYSTORE & PORTABILITY INSPECTOR -->
+  <dialog id="inspector-dialog" class="sheet-dialog sheet-tall" closedby="any" aria-labelledby="inspector-dialog-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="dialog-header">
+      <div>
+        <h1 id="inspector-dialog-title" class="dialog-title" data-i18n="inspector.title">Keystore &amp; Portability Inspector</h1>
+        <p id="inspector-pkg-label" class="meta-text" dir="ltr"></p>
+      </div>
+      <button type="button" class="icon-close" data-close-dialog="inspector-dialog" aria-label="Close">&times;</button>
+    </div>
+
+    <div id="inspector-body" class="dialog-body"></div>
+
+    <div id="inspector-footer" class="dialog-footer"></div>
+  </dialog>
+
+  <!-- MODAL 5: CONFIRMATION DIALOG -->
+  <dialog id="confirm-dialog" class="confirm-dialog" closedby="closerequest" aria-labelledby="confirm-dialog-title">
+    <h1 id="confirm-dialog-title" class="dialog-title">Confirm</h1>
+    <p id="confirm-dialog-body" class="confirm-body"></p>
+    <form method="dialog" class="dialog-footer">
+      <button type="submit" value="cancel" class="btn btn-ghost" autofocus data-i18n="app.cancel">Cancel</button>
+      <button type="submit" id="confirm-dialog-ok" value="confirm" class="btn btn-danger" data-i18n="app.confirm">Confirm</button>
+    </form>
+  </dialog>
+
+  <!-- Toast Region -->
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="./api.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
