@@ -68,8 +68,12 @@
         <div class="reboot-banner-copy">
           <strong data-i18n="banner.rebootTitle">Reboot required to apply staged restore</strong>
           <p data-i18n="banner.rebootBody">Keystore, AccountManager, or SSAID updates are staged for next boot. Reboot now to activate them safely.</p>
+          <div id="reboot-staged-badges" class="badges-row" style="margin-block-start:6px"></div>
         </div>
-        <button type="button" id="btn-reboot-now" class="btn btn-danger btn-sm" data-i18n="banner.rebootBtn">Reboot Now</button>
+        <div class="inline-actions">
+          <button type="button" id="btn-clear-staging" class="btn btn-tonal btn-sm" data-i18n="banner.discardBtn">Discard</button>
+          <button type="button" id="btn-reboot-now" class="btn btn-danger btn-sm" data-i18n="banner.rebootBtn">Reboot Now</button>
+        </div>
       </div>
     </section>
 
@@ -98,6 +102,7 @@
             <button type="button" class="filter-chip" data-filter="all" aria-pressed="true" data-i18n="apps.filterAll">All</button>
             <button type="button" class="filter-chip" data-filter="user" aria-pressed="false" data-i18n="apps.filterUser">User</button>
             <button type="button" class="filter-chip" data-filter="omk" aria-pressed="false" data-i18n="apps.filterOmk">In OMK</button>
+            <button type="button" class="filter-chip" data-filter="needs_regen" aria-pressed="false" data-i18n="apps.filterNeedsRegen">Needs Action</button>
             <button type="button" class="filter-chip" data-filter="backedup" aria-pressed="false" data-i18n="apps.filterBackedUp">Has Backup</button>
             <button type="button" class="filter-chip" data-filter="system" aria-pressed="false" data-i18n="apps.filterSystem">System</button>
           </div>
@@ -151,9 +156,24 @@
             <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             <input type="search" id="restore-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="restore.searchPlaceholder" placeholder="Search backed-up apps...">
           </div>
+          <div class="selection-bar">
+            <span id="restore-count-label" class="meta-text"></span>
+            <div class="selection-actions">
+              <button type="button" id="btn-restore-select-all" class="btn btn-ghost btn-xs" data-i18n="apps.selectAll">Select All</button>
+              <button type="button" id="btn-restore-clear-sel" class="btn btn-ghost btn-xs" data-i18n="apps.clearSelection">Clear</button>
+            </div>
+          </div>
         </div>
 
         <div id="restore-list" class="card-list" role="list"></div>
+
+        <!-- Floating Action Button for Batch Multi-App Restore -->
+        <div id="restore-fab-wrap" class="fab-wrap" hidden>
+          <button type="button" id="btn-restore-selected" class="fab-btn">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="btn-restore-selected-label">Restore Selected (0)</span>
+          </button>
+        </div>
       </section>
 
       <!-- TAB 3: KEYVAULT / OHMYKEYMINT -->
@@ -169,9 +189,13 @@
         <!-- Master OMK Vault Actions -->
         <div class="card vault-actions-card">
           <div class="vault-actions-head">
-            <h3 class="card-title" data-i18n="omk.masterActions">Master OMK Vault</h3>
+            <div class="vault-title-row">
+              <h3 class="card-title" data-i18n="omk.masterActions">Master OMK Vault</h3>
+              <span id="omk-vault-sync-badge" class="badge badge-muted" hidden></span>
+            </div>
             <span id="omk-scoop-summary" class="meta-text"></span>
           </div>
+          <p id="omk-vault-sync-detail" class="meta-text" hidden></p>
           <div class="vault-actions-row">
             <button type="button" id="btn-omk-backup-vault" class="btn btn-primary">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -186,15 +210,21 @@
           </div>
         </div>
 
-        <!-- App Scoop Manager -->
+        <!-- App Scoop & Vector Manager -->
         <div class="card scoop-card">
           <div class="scoop-head">
-            <h3 class="card-title" data-i18n="omk.scoopTitle">App Scoop Manager</h3>
-            <p class="meta-text" data-i18n="omk.scoopHint">Toggle an app to sync OhMyKeymint injector.toml + Vector Portable Keystore scope and hot-reload without rebooting.</p>
+            <h3 class="card-title" data-i18n="omk.scoopTitle">App Scoop &amp; Vector Manager</h3>
+            <p class="meta-text" data-i18n="omk.scoopHint">OMK intercepts keystore2 with zero app injection. Toggle Vector (StrongBox Strip) independently ONLY for apps with StrongBox or LSKF-bound keys.</p>
           </div>
           <div class="search-field">
             <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <input type="search" id="omk-scoop-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="omk.scoopSearchPlaceholder" placeholder="Filter apps to add or remove from OMK...">
+            <input type="search" id="omk-scoop-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="omk.scoopSearchPlaceholder" placeholder="Filter apps to manage OMK or Vector...">
+          </div>
+          <div id="omk-scoop-filters" class="chips-row" role="group" aria-label="OMK scoop filters">
+            <button type="button" class="filter-chip" data-omk-filter="all" aria-pressed="true" data-i18n="omk.filterAll">All</button>
+            <button type="button" class="filter-chip" data-omk-filter="omk" aria-pressed="false" data-i18n="omk.filterOmk">In OMK</button>
+            <button type="button" class="filter-chip" data-omk-filter="vector" aria-pressed="false" data-i18n="omk.filterVector">In Vector</button>
+            <button type="button" class="filter-chip" data-omk-filter="needs_regen" aria-pressed="false" data-i18n="omk.filterNeedsRegen">Needs Action</button>
           </div>
           <div id="omk-scoop-list" class="scoop-list" role="list"></div>
         </div>
@@ -273,7 +303,7 @@
           <div id="selftest-results" class="selftest-results" hidden></div>
         </div>
 
-        <p class="about-footer" data-i18n="settings.about">VD-KeyVault v1.0.0 — Zero-hang KernelSU WebUI.</p>
+        <p class="about-footer" data-i18n="settings.about">VD-KeyVault v1.0.1 — Zero-hang KernelSU WebUI.</p>
       </section>
     </main>
 

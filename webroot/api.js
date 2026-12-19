@@ -707,13 +707,19 @@
       var scoop = [];
       var vecScope = [];
       var viol = [];
+      var vecViol = [];
+      var orphans = [];
       for (var i = 0; i < state.apps.length; i++) {
         var a = state.apps[i];
         if (a.in_omk) {
           scoop.push(a.package);
           if (PROTECTED_GMS.indexOf(a.package) !== -1) viol.push(a.package);
         }
-        if (a.in_vector) vecScope.push(a.package);
+        if (a.in_vector) {
+          vecScope.push(a.package);
+          if (PROTECTED_GMS.indexOf(a.package) !== -1) vecViol.push(a.package);
+          if (!a.in_omk) orphans.push(a.package);
+        }
       }
       return Object.assign({ ok: true }, state.omk, {
         scoop: scoop,
@@ -722,6 +728,11 @@
         gms_shield_violations: viol,
         protected_packages: PROTECTED_GMS.slice(),
         vector_scope: vecScope,
+        vector_scope_count: vecScope.length,
+        orphan_vector_scope: orphans,
+        vector_gms_safe: vecViol.length === 0,
+        vector_gms_violations: vecViol,
+        live_config_sha256: 'demo_seed_sha256_a1b2c3d4e5f6',
         pending_reboot: state.pending_reboot
       });
     }
@@ -856,7 +867,7 @@
     return {
       ping: function () {
         return delay(80).then(function () {
-          return { ok: true, mode: 'demo', version: 'v1.0.0', pending_reboot: state.pending_reboot };
+          return { ok: true, mode: 'demo', version: 'v1.0.1', pending_reboot: state.pending_reboot };
         });
       },
       configGet: function () {
@@ -993,6 +1004,48 @@
           return { ok: bucket.snapshots.length < before, package: pkg, snapshot_id: snapId };
         });
       },
+      verifySnapshot: function (root, pkg, snapId) {
+        return delay(220).then(function () {
+          var bucket = state.backupsByRoot[root];
+          var snap = bucket && bucket.snapshots.find(function (s) { return s.package === pkg && s.id === snapId; });
+          if (!snap) return { ok: false, error: 'snapshot_not_found' };
+          var filesChecked = (snap.parts ? snap.parts.length : 2) + (snap.split_count || 0);
+          var hasKs = Boolean(snap.has_keystore);
+          return {
+            ok: true,
+            valid: true,
+            package: pkg,
+            snapshot_id: snapId,
+            format: snap.format || 'vdkv',
+            files_checked: filesChecked,
+            failed_files: [],
+            keystore_integrity: hasKs ? 'ok' : 'na',
+            vault_seed_match: hasKs ? (bucket.has_omk_vault ? 'match' : 'vault_missing') : 'na',
+            message_en: 'Verified ' + filesChecked + ' file(s) successfully. Snapshot integrity is intact.',
+            message_ar: 'تم التحقق من ' + filesChecked + ' ملف/ملفات بنجاح. سلامة النسخة الاحتياطية مؤكدة.'
+          };
+        });
+      },
+      clearAppData: function (pkg) {
+        return delay(160).then(function () {
+          if (PROTECTED_GMS.indexOf(pkg) !== -1) {
+            return { ok: false, blocked: true, error: 'protected_package', package: pkg };
+          }
+          var app = getAppByPkg(pkg);
+          if (!app) return { ok: false, error: 'package_not_installed', package: pkg };
+          if (app.is_system) return { ok: false, blocked: true, error: 'system_package_blocked', package: pkg };
+          app.hw_keys = 0;
+          if (app.in_omk) app.readiness = 'ready';
+          return {
+            ok: true,
+            package: pkg,
+            uid: app.uid,
+            cleared: true,
+            message_en: 'Cleared data for ' + pkg + '. Log in once, then re-inspect.',
+            message_ar: 'تم مسح بيانات ' + pkg + '. سجّل الدخول مرة واحدة ثم أعد الفحص.'
+          };
+        });
+      },
       jobStartBackup: function (payload) {
         return delay(90).then(function () {
           var pkgs = Array.isArray(payload.packages) ? payload.packages : [];
@@ -1029,9 +1082,9 @@
       omkStatus: function () {
         return delay(110).then(buildOmkStatus);
       },
-      omkAdd: function (pkg) {
+      omkAdd: function (pkg, forceUnsafe, withVector) {
         return delay(130).then(function () {
-          if (PROTECTED_GMS.indexOf(pkg) !== -1) {
+          if (PROTECTED_GMS.indexOf(pkg) !== -1 && !forceUnsafe) {
             return {
               ok: false,
               blocked: true,
@@ -1044,21 +1097,90 @@
           var app = getAppByPkg(pkg);
           if (app) {
             app.in_omk = true;
-            app.in_vector = true;
+            if (withVector) app.in_vector = true;
             app.readiness = app.hw_keys > 0 ? 'needs_regen' : 'ready';
           }
-          return { ok: true, action: 'add', package: pkg, vector_synced: true, reloaded: true, scoop: buildOmkStatus().scoop };
+          return {
+            ok: true,
+            action: 'add',
+            package: pkg,
+            vector_synced: Boolean(withVector),
+            in_vector_scope: Boolean(app && app.in_vector),
+            reloaded: true,
+            scoop: buildOmkStatus().scoop
+          };
         });
       },
-      omkRemove: function (pkg) {
+      omkRemove: function (pkg, withVector) {
         return delay(130).then(function () {
           var app = getAppByPkg(pkg);
           if (app) {
             app.in_omk = false;
-            app.in_vector = false;
+            if (withVector) app.in_vector = false;
             app.readiness = 'not_in_omk';
           }
-          return { ok: true, action: 'remove', package: pkg, vector_synced: true, reloaded: true, scoop: buildOmkStatus().scoop };
+          return {
+            ok: true,
+            action: 'remove',
+            package: pkg,
+            vector_synced: Boolean(withVector),
+            in_vector_scope: Boolean(app && app.in_vector),
+            reloaded: true,
+            scoop: buildOmkStatus().scoop
+          };
+        });
+      },
+      vectorAdd: function (pkg, forceUnsafe) {
+        return delay(120).then(function () {
+          if (PROTECTED_GMS.indexOf(pkg) !== -1 && !forceUnsafe) {
+            return {
+              ok: false,
+              blocked: true,
+              package: pkg,
+              error: 'protected_gms_package',
+              message_en: 'Blocked: ' + pkg + ' is protected to preserve ROM built-in PIF / TrickyStore.',
+              message_ar: 'محظور للحماية: الحزمة ' + pkg + ' محمية للحفاظ على PIF و TrickyStore المدمجين في الروم.'
+            };
+          }
+          var app = getAppByPkg(pkg);
+          if (app) app.in_vector = true;
+          return {
+            ok: true,
+            action: 'vector_add',
+            package: pkg,
+            in_vector_scope: true,
+            vector_module_enabled: true,
+            vector_scope: buildOmkStatus().vector_scope
+          };
+        });
+      },
+      vectorRemove: function (pkg) {
+        return delay(120).then(function () {
+          var app = getAppByPkg(pkg);
+          if (app) app.in_vector = false;
+          return {
+            ok: true,
+            action: 'vector_remove',
+            package: pkg,
+            in_vector_scope: false,
+            vector_scope: buildOmkStatus().vector_scope
+          };
+        });
+      },
+      vectorList: function () {
+        return delay(90).then(function () {
+          var st = buildOmkStatus();
+          return {
+            ok: true,
+            vector_cli_available: st.vector_cli_available,
+            vector_module_installed: st.vector_module_installed,
+            vector_module_enabled: st.vector_module_enabled,
+            count: st.vector_scope.length,
+            vector_scope: st.vector_scope,
+            orphan_vector_scope: st.orphan_vector_scope,
+            vector_gms_safe: st.vector_gms_safe,
+            vector_gms_violations: st.vector_gms_violations
+          };
         });
       },
       omkReload: function () {
@@ -1073,20 +1195,45 @@
           if (!a) {
             return { ok: false, error: 'not_found', package: pkg };
           }
+          var hwKeys = [];
+          for (var h = 0; h < (a.hw_keys || 0); h++) {
+            hwKeys.push({
+              id: 9000 + h,
+              alias: 'legacy_hw_key_' + (h + 1),
+              state: 1,
+              is_strongbox: false,
+              security_level: 'TEE',
+              algorithm_id: 32,
+              algorithm: 'AES',
+              key_size: 256,
+              shadowed_by_omk: false
+            });
+          }
+          var vecRec = false;
+          var vecAdvEn = prot
+            ? 'Keep Vector (StrongBox Strip) OFF for protected GMS packages.'
+            : (a.in_vector
+              ? 'Optional: 0 StrongBox/LSKF keys detected. You can turn Vector OFF for pure OMK-only mode.'
+              : 'OMK-only mode recommended (0 StrongBox/LSKF keys detected — no Xposed injection needed).');
+          var vecAdvAr = prot
+            ? 'أبقِ Vector (إزالة StrongBox) مطفأً لحزم GMS المحمية.'
+            : (a.in_vector
+              ? 'اختياري: لم تُرصد مفاتيح StrongBox أو مقيدة بالقفل. يمكنك إطفاء Vector لتشغيل OMK فقط.'
+              : 'وضع OMK فقط كافٍ وموصى به (0 مفاتيح StrongBox — لا حاجة لحقن Xposed).');
           var adviceEn = '';
           var adviceAr = '';
           if (!a.in_omk) {
             adviceEn = prot
-              ? 'Protected Google Play / GMS package. Keep out of OhMyKeymint to preserve ROM built-in PIF / TrickyStore.'
-              : 'Not in OhMyKeymint yet. Add this app to OMK (and Vector Portable Keystore), then clear app data and log in once so new keys are stored portably.';
+              ? 'Protected Google Play / GMS package. Keep out of OhMyKeymint & Vector to preserve ROM built-in PIF / TrickyStore.'
+              : 'Not in OhMyKeymint yet. Enable OMK (keep Vector OFF unless StrongBox/LSKF keys appear), then clear app data and log in once.';
             adviceAr = prot
-              ? 'حزمة محمية تابعة لخدمات Google Play / GMS. أبقها خارج OhMyKeymint للحفاظ على PIF و TrickyStore المدمجين في الروم.'
-              : 'التطبيق غير مضاف إلى OhMyKeymint بعد. أضفه إلى OMK (وسكوب Vector Portable Keystore)، ثم امسح بيانات التطبيق وسجّل الدخول مرة واحدة لإنشاء مفاتيح قابلة للنقل.';
+              ? 'حزمة محمية تابعة لخدمات Google Play / GMS. أبقها خارج OhMyKeymint و Vector للحفاظ على PIF و TrickyStore المدمجين في الروم.'
+              : 'التطبيق غير مضاف إلى OhMyKeymint بعد. فعّل OMK (وأبقِ Vector مطفأً إلا إذا ظهرت مفاتيح StrongBox)، ثم امسح بيانات التطبيق وسجّل الدخول مرة واحدة.';
           } else if (a.hw_keys > 0) {
             adviceEn = 'App is in OhMyKeymint, but ' + a.hw_keys + ' key(s) still live in Hardware TEE (created before adding to OMK). Clear App Data and re-login once to regenerate portable keys in OMK.';
             adviceAr = 'التطبيق مضاف إلى OhMyKeymint، لكن لا يزال لديه ' + a.hw_keys + ' مفتاح/مفاتيح داخل Hardware TEE. امسح بيانات التطبيق وسجّل الدخول مرة واحدة لإعادة توليد مفاتيح قابلة للنقل داخل OMK.';
           } else {
-            adviceEn = 'Ready for Format Data & ROM changes! ' + a.omk_keys + ' portable key(s) in OhMyKeymint, 0 Hardware TEE keys, 0 super-encrypted keys.';
+            adviceEn = 'Ready for Format Data & ROM changes! ' + a.omk_keys + ' portable key(s) in OhMyKeymint, 0 active Hardware TEE keys, 0 super-encrypted keys.';
             adviceAr = 'جاهز تماماً للفرمتة وتغيير الروم! يوجد ' + a.omk_keys + ' مفتاح/مفاتيح قابلة للنقل داخل OhMyKeymint و 0 مفاتيح مرتبطة بالهاردوير.';
           }
           return {
@@ -1103,6 +1250,13 @@
             omk_super_encrypted_count: 0,
             omk_keys: a.omk_key_details,
             hw_key_count: a.hw_keys,
+            hw_strongbox_count: 0,
+            hw_shadowed_count: 0,
+            hw_active_count: a.hw_keys,
+            hw_keys: hwKeys,
+            vector_recommended: vecRec,
+            vector_advice_en: vecAdvEn,
+            vector_advice_ar: vecAdvAr,
             account_count: a.accounts,
             account_types: a.accounts > 0 ? [a.package] : [],
             readiness: a.readiness,
@@ -1113,14 +1267,61 @@
       },
       vaultBackup: function (root) {
         return delay(260).then(function () {
-          var target = (root || state.config.backup_root) + '/_omk_vault';
-          return { ok: true, vault_dir: target, files: ['config.toml', 'injector.toml', 'keybox.xml', 'keymint.dat', 'omk_system_keys.sqlite'] };
+          var targetRoot = root || state.config.backup_root;
+          if (!state.backupsByRoot[targetRoot]) {
+            state.backupsByRoot[targetRoot] = { has_omk_vault: true, snapshots: [] };
+          } else {
+            state.backupsByRoot[targetRoot].has_omk_vault = true;
+          }
+          return { ok: true, vault_dir: targetRoot + '/_omk_vault', files: ['config.toml', 'injector.toml', 'keybox.xml', 'keymint.dat', 'omk_system_keys.sqlite', 'vector_scope.txt'] };
         });
       },
       vaultRestore: function (root) {
         return delay(280).then(function () {
           state.pending_reboot = true;
           return { ok: true, vault_dir: (root || state.config.backup_root) + '/_omk_vault', needs_reboot: true };
+        });
+      },
+      vaultStatus: function (root) {
+        var targetRoot = root || state.config.backup_root;
+        var bucket = state.backupsByRoot[targetRoot];
+        var hasVault = Boolean(bucket && bucket.has_omk_vault);
+        return delay(90).then(function () {
+          return {
+            ok: true,
+            vault_dir: targetRoot + '/_omk_vault',
+            exists: hasVault,
+            omk_installed: true,
+            in_sync: hasVault,
+            status: hasVault ? 'synced' : 'missing_vault',
+            created_utc: hasVault ? '2026-12-18T17:03:39Z' : '',
+            system_key_count: hasVault ? 5 : 0,
+            vault_config_sha256: hasVault ? 'demo_seed_sha256_a1b2c3d4e5f6' : '',
+            live_config_sha256: 'demo_seed_sha256_a1b2c3d4e5f6',
+            has_system_keys: hasVault,
+            has_vector_scope: hasVault,
+            vector_scope_count: buildOmkStatus().vector_scope.length
+          };
+        });
+      },
+      stagingStatus: function () {
+        return delay(70).then(function () {
+          return {
+            ok: true,
+            needs_reboot: state.pending_reboot,
+            post_fs_script_exists: state.pending_reboot,
+            post_fs_script: '/data/adb/post-fs-data.d/99-vdkv-apply.sh',
+            staged_keymaster: state.pending_reboot,
+            staged_accounts_de: state.pending_reboot,
+            staged_ssaid: state.pending_reboot,
+            apply_log_tail: ''
+          };
+        });
+      },
+      clearStaging: function () {
+        return delay(80).then(function () {
+          state.pending_reboot = false;
+          return { ok: true, cleared: true };
         });
       },
       selfTest: function () {
@@ -1209,6 +1410,16 @@
       return execCtl('delete-snapshot', [root, pkg, snapId], { timeoutMs: 12000 });
     },
 
+    verifySnapshot: function (root, pkg, snapId) {
+      if (isDemo) return mock.verifySnapshot(root, pkg, snapId);
+      return execCtl('verify-snapshot', [root, pkg, snapId], { timeoutMs: 25000 });
+    },
+
+    clearAppData: function (pkg) {
+      if (isDemo) return mock.clearAppData(pkg);
+      return execCtl('clear-app-data', [pkg], { timeoutMs: 15000, priority: true });
+    },
+
     jobStartBackup: function (payload) {
       if (isDemo) return mock.jobStartBackup(payload);
       return execCtl('job-start-backup', ['--payload-b64', b64EncodeUtf8(JSON.stringify(payload || {}))], { timeoutMs: 10000, priority: true });
@@ -1239,16 +1450,36 @@
       return execCtl('omk-status', [], { timeoutMs: 10000, coalesceKey: 'omk-status' });
     },
 
-    omkAdd: function (pkg, forceUnsafe) {
-      if (isDemo) return mock.omkAdd(pkg, forceUnsafe);
+    omkAdd: function (pkg, forceUnsafe, withVector) {
+      if (isDemo) return mock.omkAdd(pkg, forceUnsafe, withVector);
       var args = [pkg];
       if (forceUnsafe) args.push('--force-unsafe');
+      if (withVector) args.push('--with-vector');
       return execCtl('omk-add', args, { timeoutMs: 12000, priority: true });
     },
 
-    omkRemove: function (pkg) {
-      if (isDemo) return mock.omkRemove(pkg);
-      return execCtl('omk-remove', [pkg], { timeoutMs: 12000, priority: true });
+    omkRemove: function (pkg, withVector) {
+      if (isDemo) return mock.omkRemove(pkg, withVector);
+      var args = [pkg];
+      if (withVector) args.push('--with-vector');
+      return execCtl('omk-remove', args, { timeoutMs: 12000, priority: true });
+    },
+
+    vectorAdd: function (pkg, forceUnsafe) {
+      if (isDemo) return mock.vectorAdd(pkg, forceUnsafe);
+      var args = [pkg];
+      if (forceUnsafe) args.push('--force-unsafe');
+      return execCtl('vector-add', args, { timeoutMs: 12000, priority: true });
+    },
+
+    vectorRemove: function (pkg) {
+      if (isDemo) return mock.vectorRemove(pkg);
+      return execCtl('vector-remove', [pkg], { timeoutMs: 12000, priority: true });
+    },
+
+    vectorList: function () {
+      if (isDemo) return mock.vectorList();
+      return execCtl('vector-list', [], { timeoutMs: 10000, coalesceKey: 'vector-list' });
     },
 
     omkReload: function (target) {
@@ -1271,6 +1502,22 @@
       if (isDemo) return mock.vaultRestore(root);
       var args = root ? [root] : [];
       return execCtl('vault-restore', args, { timeoutMs: 25000 });
+    },
+
+    vaultStatus: function (root) {
+      if (isDemo) return mock.vaultStatus(root);
+      var args = root ? [root] : [];
+      return execCtl('vault-status', args, { timeoutMs: 10000, coalesceKey: 'vault-status:' + (root || '') });
+    },
+
+    stagingStatus: function () {
+      if (isDemo) return mock.stagingStatus();
+      return execCtl('staging-status', [], { timeoutMs: 8000, coalesceKey: 'staging-status' });
+    },
+
+    clearStaging: function () {
+      if (isDemo) return mock.clearStaging();
+      return execCtl('clear-staging', [], { timeoutMs: 8000, priority: true });
     },
 
     selfTest: function () {

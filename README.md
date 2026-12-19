@@ -41,7 +41,7 @@ VD-KeyVault eliminates all 7:
 
 ## Feature Comparison
 
-| Feature | VD-KeyVault v1.0.0 | VD-Backup v1.25 | Neo Backup |
+| Feature | VD-KeyVault v1.0.1 | VD-Backup v1.25 | Neo Backup |
 |---|:---:|:---:|:---:|
 | **Zero-Hang Async KernelSU WebUI** | ✅ Detached jobs + Cancel | ❌ Serial bridge freezes | Native APK |
 | **Multi-Snapshot History (Never Overwrites)** | ✅ Dated + custom labels | ⚠️ Single-slot focus | ✅ Yes |
@@ -49,7 +49,9 @@ VD-KeyVault eliminates all 7:
 | **Split APK Restore on Android 17** | ✅ `pm install-create/write/commit` | ⚠️ Legacy paths | ✅ Yes |
 | **OhMyKeymint Keystore Backup & UID Remap** | ✅ On-device SQLite merge | ❌ No | ❌ No |
 | **Cross-Format `boot_level_key` Vault Sync** | ✅ Automatic `_omk_vault` seed | ❌ No | ❌ No |
-| **Vector Portable Keystore Auto-Scope Sync** | ✅ 1-tap toggle + hot-reload | ❌ No | ❌ No |
+| **Decoupled Vector (StrongBox Strip) Toggle** | ✅ Independent per-app + Smart advisor | ❌ No | ❌ No |
+| **Snapshot Integrity & Vault Seed Verifier** | ✅ 1-tap SHA-256 + SQLite + seed check | ❌ No | ❌ No |
+| **Batch Multi-App Restore + Staged Discard** | ✅ Multi-select restore & cancel staging | ❌ No | ✅ Yes |
 | **AccountManager (`CE` + `DE`) Merge** | ✅ Aligned `_id` + UID grants | ❌ No | ❌ No |
 | **Android 17 Dual-Root ABX `SSAID`** | ✅ Preserves `<namespaceHashes />` | ❌ Strips `<namespaceHashes />` | ⚠️ Partial |
 | **EvoX PIF / TrickyStore GMS Safety Shield** | ✅ Blocks GMS/GSF/Play Store | ❌ N/A | ❌ N/A |
@@ -66,7 +68,7 @@ VD-KeyVault eliminates all 7:
 - **For Portable Keystore Survival:** [OhMyKeymint v1.3.0+](https://github.com/qwq233/OhMyKeymint) + Vector (LSPosed) + bundled `extras/PortableKeystore.apk`
 
 ### 2. Install Module & Companion APK
-1. Flash `VD-KeyVault-v1.0.0-arm64-v8a.zip` in KernelSU / APatch / Magisk and reboot.
+1. Flash `VD-KeyVault-v1.0.1-arm64-v8a.zip` in KernelSU / APatch / Magisk and reboot.
 2. Install the bundled **Portable Keystore** Vector module and enable it in **Vector Manager**:
    ```sh
    pm install -r /data/adb/modules/vd_keyvault/extras/PortableKeystore.apk
@@ -74,10 +76,10 @@ VD-KeyVault eliminates all 7:
 3. Open **VD-KeyVault WebUI** from your root manager.
 
 ### 3. Make Any App Survive Format Data (4 Steps)
-1. **OMK Keys tab → App Scoop Manager:** Toggle your app **ON** (auto-updates `injector.toml`, syncs `com.akram.portablekeystore` Vector scope, and hot-reloads without reboot).
-2. **One-time key regeneration:** Clear the app's data once (or fresh install) and sign in normally so keys are generated inside OhMyKeymint instead of Hardware TEE.
-3. **Verify:** Tap **Inspect** on the app and confirm green **`Ready for Format & ROM Change`** (`OMK Keys > 0`, `HW TEE Keys = 0`, `Portable`).
-4. **Backup:** Tap **Backup OMK Master Vault**, then create a full snapshot (`APK + Data + Keystore + AccountManager + SSAID`) and copy the backup folder off `/sdcard` (to PC or USB) before wiping!
+1. **OMK Keys tab → App Scoop & Vector Manager:** Toggle **OMK** **ON** (updates `injector.toml` and hot-reloads without reboot — **zero app-process injection**). Keep **Vector (StrongBox Strip)** **OFF** unless the Inspector detects StrongBox or LSKF-bound keys.
+2. **One-time key regeneration:** Clear the app's data once (or use the confirmed **Clear App Data** button inside Inspector) and sign in normally so keys are generated inside OhMyKeymint instead of Hardware TEE.
+3. **Verify:** Tap **Inspect** on the app and confirm green **`Ready for Format & ROM Change`** (`OMK Keys > 0`, `HW TEE Keys = 0`, `Portable`; legacy shadowed TEE aliases are detected automatically).
+4. **Backup & Verify:** Check that **Master OMK Vault** shows **`Vault Synced`** (or tap **Backup OMK Master Vault**), create a full snapshot (`APK + Data + Keystore + AccountManager + SSAID`), tap **Verify** in Restore tab to check SHA-256 + SQLite + seed match, and copy the backup folder off `/sdcard` (to PC or USB) before wiping!
 
 > Need the full post-format & ROM-change restore order? See **[`docs/GUIDE.md`](docs/GUIDE.md)** (English & Arabic) or **[`README.ar.md`](README.ar.md)**.
 
@@ -100,15 +102,22 @@ sh "$CTL" list-apps --filter user
 sh "$CTL" browse-dir /sdcard/Download
 sh "$CTL" scan-backups /sdcard/Download/Hf
 
-# OhMyKeymint + Vector + Readiness Inspector
+# OhMyKeymint + Decoupled Vector + Readiness Inspector
 sh "$CTL" omk-status
-sh "$CTL" omk-add app.baly.passenger
+sh "$CTL" omk-add app.baly.passenger           # OMK only (zero Xposed injection)
+sh "$CTL" vector-add app.baly.passenger        # Optional StrongBox/LSKF strip
+sh "$CTL" vector-remove com.toters.customer
+sh "$CTL" vector-list
 sh "$CTL" omk-inspect app.baly.passenger
 sh "$CTL" omk-reload injector
 
-# Master OMK Vault (config.toml + keymint.dat + boot_level_key system rows)
+# Master OMK Vault & Snapshot Verification
+sh "$CTL" vault-status /sdcard/Download/VDKeyVault
 sh "$CTL" vault-backup /sdcard/Download/VDKeyVault
 sh "$CTL" vault-restore /sdcard/Download/VDKeyVault
+sh "$CTL" verify-snapshot /sdcard/Download/VDKeyVault app.baly.passenger <snap_id>
+sh "$CTL" staging-status
+sh "$CTL" clear-staging
 
 # Async background jobs
 sh "$CTL" job-list 20
@@ -127,8 +136,8 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 # 2. Build & cryptographically verify the flashable module zip
 python3 scripts/package_module.py
 # Produces:
-#   dist/VD-KeyVault-v1.0.0-arm64-v8a.zip
-#   dist/VD-KeyVault-v1.0.0-arm64-v8a.zip.sha256
+#   dist/VD-KeyVault-v1.0.1-arm64-v8a.zip
+#   dist/VD-KeyVault-v1.0.1-arm64-v8a.zip.sha256
 
 # 3. Preview the WebUI on desktop browser (auto-activates Android 17 Mock Mode)
 python3 -m http.server 8080 -d webroot

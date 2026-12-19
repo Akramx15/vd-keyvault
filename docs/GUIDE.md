@@ -32,7 +32,7 @@ Install these components once on your arm64-v8a Android 12–17 device:
 1. **Root Manager with WebUI:** KernelSU / KernelSU Next / APatch / Magisk (+ WebUIX/MMRL if on Magisk).
 2. **OhMyKeymint v1.3.0+** (`qwq233/OhMyKeymint`): standalone software KeyMint module stored at `/data/misc/keystore/omk/`.
 3. **Vector (LSPosed / libxposed API 102)** with CLI at `/data/adb/lspd/cli` (for automatic scope sync).
-4. **VD-KeyVault v1.0.0** (`VD-KeyVault-v1.0.0-arm64-v8a.zip`): flash in your root manager and reboot.
+4. **VD-KeyVault v1.0.1** (`VD-KeyVault-v1.0.1-arm64-v8a.zip`): flash in your root manager and reboot.
 5. **Portable Keystore Vector APK** (`com.akram.portablekeystore`): bundled inside VD-KeyVault at:
    ```sh
    /data/adb/modules/vd_keyvault/extras/PortableKeystore.apk
@@ -69,8 +69,9 @@ Follow these 5 steps once per app — you can do 100% of them inside the **VD-Ke
    - **OMK Injector:** `Active` / `Injected`
    - **Vector / Portable Keystore:** `Enabled`
    - **EvoX PIF / TrickyStore Shield:** `Protected`
-4. Search for your target app under **App Scoop Manager** and toggle it **ON**.
-   - VD-KeyVault automatically writes a valid quoted TOML entry to `/data/misc/keystore/omk/injector.toml` (e.g., `scoop = ["app.baly.passenger"]`), enables `com.akram.portablekeystore` in `/data/adb/lspd/cli`, adds `<pkg>/0` to its Vector scope (preserving all other apps), and touches `/data/adb/omk/restart.injector` for **zero-reboot hot reload**.
+4. Search for your target app under **App Scoop & Vector Manager** and toggle **OMK** **ON**.
+   - VD-KeyVault writes a valid quoted TOML entry to `/data/misc/keystore/omk/injector.toml` and triggers **zero-reboot hot reload** — with **zero app-process injection**.
+   - **Vector (StrongBox Strip)** is now an **independent per-app toggle** (OFF by default). Only enable Vector if **Inspect** detects `StrongBox` or `LSKF-Bound` keys for that app.
 
 #### Step 2 — Regenerate App Keys Inside OhMyKeymint (One-Time Fresh Login)
 1. Open Android **App Info** for the target app → **Force Stop** → **Clear Storage / Clear Data**.
@@ -135,7 +136,7 @@ If you blindly overwrite `config.toml` with your old backup seed while keeping t
    - Root Manager (**KernelSU / KernelSU Next / APatch / Magisk**)
    - **Vector (LSPosed)** module
    - **OhMyKeymint v1.3.0+** module
-   - **VD-KeyVault v1.0.0** module
+   - **VD-KeyVault v1.0.1** module
    - Reboot once so OhMyKeymint initializes `/data/misc/keystore/omk/`.
 4. **Install Portable Keystore Vector APK:**
    ```sh
@@ -203,8 +204,9 @@ Already have years of backups in `/sdcard/Download/Hf` (or any Neo Backup v8 dir
    - **حاقن OMK Injector:** `نشط` / `محقون`
    - **موديول Vector / Portable Keystore:** `مفعّل`
    - **درع حماية PIF / TrickyStore:** `محمي`
-4. ابحث عن التطبيق في **إدارة تطبيقات OMK Scoop** وشغّل الزر بجانبه.
-   - سيقوم VD-KeyVault تلقائياً بإضافة التطبيق بصيغة TOML صحيحة إلى `/data/misc/keystore/omk/injector.toml`، وإضافته إلى سكوب `com.akram.portablekeystore` في Vector (بدون مسح التطبيقات الأخرى)، وتنفيذ **Hot-Reload** فوري بدون إعادة تشغيل!
+4. ابحث عن التطبيق في **إدارة تطبيقات OMK و Vector** وشغّل مفتاح **OMK** بجانبه.
+   - سيضيف VD-KeyVault التطبيق إلى `/data/misc/keystore/omk/injector.toml` مع **Hot-Reload** فوري بدون حقن داخل التطبيق.
+   - مفتاح **Vector (إزالة StrongBox)** مستقل (مطفأ افتراضياً)؛ فعّله فقط إذا كشف «فاحص المفاتيح» وجود مفاتيح `StrongBox` أو `LSKF-Bound`.
 
 #### الخطوة 2: توليد مفاتيح محمولة (تسجيل دخول نظيف لمرة واحدة)
 1. ادخل على **معلومات التطبيق (App Info)** ← **إيقاف إجباري (Force Stop)** ← **مسح البيانات (Clear Storage / Clear Data)**.
@@ -254,7 +256,7 @@ Already have years of backups in `/sdcard/Download/Hf` (or any Neo Backup v8 dir
    - **KernelSU / KernelSU Next / APatch**
    - موديول **Vector (LSPosed)**
    - موديول **OhMyKeymint v1.3.0+**
-   - موديول **VD-KeyVault v1.0.0**
+   - موديول **VD-KeyVault v1.0.1**
    - أعد تشغيل الجوال مرة واحدة.
 4. **ثبّت موديول Portable Keystore المرفق** وفعّله في Vector Manager:
    ```sh

@@ -129,7 +129,7 @@ ctl_require_script() {
 }
 
 ctl_ping() {
-  _ver="v1.0.0"
+  _ver="v1.0.1"
   if [ -r "$VDKV_MODDIR/module.prop" ]; then
     _v=$(awk -F= '$1=="version"{sub(/^version=/,""); print; exit}' "$VDKV_MODDIR/module.prop" 2>/dev/null | tr -d '\r')
     [ -n "$_v" ] && _ver="$_v"
@@ -246,6 +246,37 @@ ctl_self_test() {
         _add_chk "EvoX PIF / TrickyStore GMS Shield" "false" "Warning: protected GMS package detected in OMK scoop!"
         ;;
     esac
+    case "$_ost" in
+      *'"vector_gms_safe":false'*)
+        _add_chk "Vector (StrongBox Strip) Scope" "false" "Warning: protected GMS package detected in Vector scope!"
+        ;;
+      *'"vector_cli_available":true'*)
+        case "$_ost" in
+          *'"orphan_vector_scope":[]'*)
+            _add_chk "Vector (StrongBox Strip) Scope" "true" "Independent per-app scope clean (0 GMS/orphan issues)"
+            ;;
+          *)
+            _add_chk "Vector (StrongBox Strip) Scope" "false" "Orphan app(s) in Vector scope without OMK scoop — review in OMK Keys tab"
+            ;;
+        esac
+        ;;
+    esac
+  fi
+
+  # 6. Check Master OMK Vault sync against live config.toml
+  if [ -f "$VDKV_COMMON_DIR/vdkv-keyvault.sh" ]; then
+    _vst=$(sh "$VDKV_COMMON_DIR/vdkv-keyvault.sh" vault-status "$_broot" 2>/dev/null || true)
+    case "$_vst" in
+      *'"status":"synced"'*)
+        _add_chk "OMK Master Vault Sync" "true" "Synced with live config.toml in $_broot/_omk_vault"
+        ;;
+      *'"status":"out_of_sync"'*)
+        _add_chk "OMK Master Vault Sync" "false" "Stale _omk_vault/config.toml mismatch! Re-run Backup OMK Master Vault before Format Data"
+        ;;
+      *'"status":"missing_vault"'*)
+        _add_chk "OMK Master Vault Sync" "true" "No _omk_vault in $_broot yet (back up Master Vault before Format Data)"
+        ;;
+    esac
   fi
 
   printf '{"ok":true,"passed":%s,"checks":[%s]}\n' "$_all_ok" "$_checks"
@@ -352,6 +383,14 @@ case "$_action" in
     _sc=$(ctl_require_script "vdkv-backup.sh") || exit 1
     sh "$_sc" delete-snapshot "$@"
     ;;
+  verify-snapshot|verify_snapshot)
+    _sc=$(ctl_require_script "vdkv-backup.sh") || exit 1
+    sh "$_sc" verify-snapshot "$@"
+    ;;
+  clear-app-data|clear_app_data)
+    _sc=$(ctl_require_script "vdkv-backup.sh") || exit 1
+    sh "$_sc" clear-app-data "$@"
+    ;;
   job-start-backup|job_start_backup)
     ctl_dispatch_payload_cmd "vdkv-jobs.sh" "job-start-backup" "file_arg" "$@"
     ;;
@@ -386,6 +425,18 @@ case "$_action" in
     _sc=$(ctl_require_script "vdkv-omk.sh") || exit 1
     sh "$_sc" remove "$@"
     ;;
+  vector-add|vector_add)
+    _sc=$(ctl_require_script "vdkv-omk.sh") || exit 1
+    sh "$_sc" vector-add "$@"
+    ;;
+  vector-remove|vector_remove|vector-rm)
+    _sc=$(ctl_require_script "vdkv-omk.sh") || exit 1
+    sh "$_sc" vector-remove "$@"
+    ;;
+  vector-list|vector_list)
+    _sc=$(ctl_require_script "vdkv-omk.sh") || exit 1
+    sh "$_sc" vector-list "$@"
+    ;;
   omk-reload|omk_reload)
     _sc=$(ctl_require_script "vdkv-omk.sh") || exit 1
     sh "$_sc" reload "$@"
@@ -412,6 +463,11 @@ case "$_action" in
     _root=$(ctl_resolve_backup_root "${1:-}")
     [ $# -gt 0 ] && shift
     sh "$_sc" restore-vault "$_root" "$@"
+    ;;
+  vault-status|vault_status)
+    _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1
+    _root=$(ctl_resolve_backup_root "${1:-}")
+    sh "$_sc" vault-status "$_root"
     ;;
   staging-status|clear-staging)
     _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1

@@ -781,6 +781,27 @@ class Verifier:
             except Exception as exc:
                 self.record("device.self_test", False, f"Invalid JSON (rc={rc}): {exc} | raw={out[:300]!r}")
 
+            # 3.8 vector-list & vault-status (v1.0.1)
+            rc, out, err = run_remote(f"{ctl} vector-list", timeout=15)
+            try:
+                vl = json.loads(out.strip())
+                if not vl.get("ok") or not vl.get("vector_gms_safe"):
+                    self.record("device.vector_list", False, f"ok={vl.get('ok')} gms_safe={vl.get('vector_gms_safe')} raw={out[:200]!r}")
+                else:
+                    self.record("device.vector_list", True, f"count={vl.get('count')}, orphans={vl.get('orphan_vector_scope')}, gms_safe=true")
+            except Exception as exc:
+                self.record("device.vector_list", False, f"Invalid JSON (rc={rc}): {exc} | raw={out[:200]!r}")
+
+            rc, out, err = run_remote(f"{ctl} vault-status /sdcard/Download/VDKeyVault", timeout=15)
+            try:
+                vs = json.loads(out.strip())
+                if not vs.get("ok") or vs.get("status") not in {"synced", "missing_vault", "out_of_sync", "omk_missing"}:
+                    self.record("device.vault_status", False, f"raw={out[:200]!r}")
+                else:
+                    self.record("device.vault_status", True, f"status={vs.get('status')}, in_sync={vs.get('in_sync')}, sys_keys={vs.get('system_key_count')}")
+            except Exception as exc:
+                self.record("device.vault_status", False, f"Invalid JSON (rc={rc}): {exc} | raw={out[:200]!r}")
+
         finally:
             cl = subprocess.run(
                 [ssh, "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "phone",

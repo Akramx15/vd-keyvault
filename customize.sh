@@ -11,7 +11,7 @@ CONFIG_FILE="$STATE_DIR/config"
 
 ui_print ""
 ui_print "  =========================================="
-ui_print "   VD-KeyVault v1.0.0 (arm64-v8a)"
+ui_print "   VD-KeyVault v1.0.1 (arm64-v8a)"
 ui_print "   Backup + OhMyKeymint KeyVault Manager"
 ui_print "   Author: Akramx15"
 ui_print "   Credits: VD171/VD-Backup & qwq233/OhMyKeymint"

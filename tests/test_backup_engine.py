@@ -1234,5 +1234,199 @@ exit 0
             self.assertFalse(bres2["ok"])
 
 
+class TestV101VerifySnapshotAndClearData(BackupEngineTestBase):
+    def _seed_mock_pm(self) -> None:
+        self._write_executable(
+            self.mock_pm,
+            f"""#!/bin/sh
+cmd="$1"; shift
+echo "$cmd $@" >> "{to_posix(self.pm_log)}"
+case "$cmd" in
+  list)
+    if [ "$1" = "packages" ] && [ "$2" = "-3" ]; then
+      echo "package:app.baly.passenger"
+      exit 0
+    fi
+    echo "package:/data/app/~~a==/app.baly.passenger-b==/base.apk=app.baly.passenger uid:10367"
+    echo "package:/system/priv-app/SystemApp/SystemApp.apk=com.vendor.sysapp uid:10055"
+    echo "package:/system/priv-app/GmsCore/GmsCore.apk=com.google.android.gms uid:10118"
+    exit 0
+    ;;
+  path)
+    if [ "$1" = "app.baly.passenger" ]; then
+      echo "package:{to_posix(self.tmp / 'src_apks' / 'base.apk')}"
+      exit 0
+    fi
+    exit 1
+    ;;
+  clear)
+    echo "Success"
+    exit 0
+    ;;
+esac
+exit 0
+""",
+        )
+
+    def test_verify_snapshot_valid_tampered_vault_seed_and_neobackup(self) -> None:
+        import sqlite3
+
+        self._seed_mock_pm()
+        src_apk = self.tmp / "src_apks" / "base.apk"
+        src_apk.parent.mkdir(parents=True, exist_ok=True)
+        src_apk.write_bytes(b"PK\x03\x04FAKE_BASE_APK_BYTES")
+
+        data_dir = self.ce_root / "app.baly.passenger"
+        (data_dir / "shared_prefs").mkdir(parents=True, exist_ok=True)
+        (data_dir / "shared_prefs" / "auth.xml").write_text("<map><string name='t'>ok</string></map>", encoding="utf-8")
+        self.packages_list.write_text("app.baly.passenger 10367 0 /data/user/0/app.baly.passenger\n", encoding="utf-8")
+
+        rc, b = self.run_json(
+            BACKUP_SH,
+            [
+                "backup-app",
+                "app.baly.passenger",
+                "--root", to_posix(self.backup_root),
+                "--compression", "gzip",
+                "--keystore", "0", "--accounts", "0", "--ssaid", "0",
+            ],
+        )
+        self.assertEqual(rc, 0, b)
+        sid = b["snapshot_id"]
+        snap_dir = self.backup_root / "app.baly.passenger" / sid
+
+        # 1. Valid VD-KeyVault snapshot passes verify-snapshot
+        rc, vr = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", sid])
+        self.assertEqual(rc, 0, vr)
+        self.assertTrue(vr["ok"])
+        self.assertTrue(vr["valid"])
+        self.assertEqual(vr["format"], "vdkv")
+        self.assertGreaterEqual(vr["files_checked"], 2)
+        self.assertEqual(vr["failed_files"], [])
+
+        # 2. Add valid keystore_rows.sqlite + matching _omk_vault/config.toml -> valid=True & vault_seed_match=match
+        vault_dir = self.backup_root / "_omk_vault"
+        vault_dir.mkdir(parents=True, exist_ok=True)
+        cfg_file = vault_dir / "config.toml"
+        cfg_file.write_text('root_kek_seed = "MATCH_SEED"\n', encoding="utf-8")
+        cfg_sha = sha256_of(cfg_file)
+        ks_db = snap_dir / "keystore_rows.sqlite"
+        con = sqlite3.connect(str(ks_db))
+        con.execute("CREATE TABLE keyentry (id INTEGER PRIMARY KEY, alias BLOB)")
+        con.execute("INSERT INTO keyentry VALUES (1, ?)", (b"k1",))
+        con.commit()
+        con.close()
+        (snap_dir / "omk_meta.json").write_text(
+            json.dumps({"package": "app.baly.passenger", "config_sha256": cfg_sha}),
+            encoding="utf-8",
+        )
+        rc, vr_ok = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", sid])
+        self.assertEqual(rc, 0, vr_ok)
+        self.assertTrue(vr_ok["valid"])
+        self.assertEqual(vr_ok["keystore_integrity"], "ok")
+        self.assertEqual(vr_ok["vault_seed_match"], "match")
+
+        # 3. Mismatched _omk_vault/config.toml -> valid=False & vault_seed_match=mismatch!
+        cfg_file.write_text('root_kek_seed = "WRONG_SEED"\n', encoding="utf-8")
+        rc, vr_mis = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", sid])
+        self.assertEqual(rc, 0, vr_mis)
+        self.assertFalse(vr_mis["valid"])
+        self.assertEqual(vr_mis["vault_seed_match"], "mismatch")
+
+        # Restore matching seed, then corrupt keystore_rows.sqlite with non-SQLite garbage -> corrupt!
+        cfg_file.write_text('root_kek_seed = "MATCH_SEED"\n', encoding="utf-8")
+        ks_db.write_bytes(b"NOT_A_VALID_SQLITE_DATABASE_HEADER")
+        rc, vr_cor = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", sid])
+        self.assertEqual(rc, 0, vr_cor)
+        self.assertFalse(vr_cor["valid"])
+        self.assertEqual(vr_cor["keystore_integrity"], "corrupt")
+        self.assertTrue(any("sqlite_corrupt" in f for f in vr_cor["failed_files"]))
+
+        # Rebuild clean SQLite, then tamper with base.apk -> sha256_mismatch!
+        ks_db.unlink()
+        con2 = sqlite3.connect(str(ks_db))
+        con2.execute("CREATE TABLE keyentry (id INTEGER PRIMARY KEY)")
+        con2.commit()
+        con2.close()
+        (snap_dir / "apk" / "base.apk").write_bytes(b"TAMPERED_BYTES")
+        rc, vr_bad = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", sid])
+        self.assertEqual(rc, 0, vr_bad)
+        self.assertFalse(vr_bad["valid"])
+        self.assertTrue(any("sha256_mismatch" in f for f in vr_bad["failed_files"]))
+
+        # Empty snapshot directory -> valid=False (no_verifiable_files)
+        empty_snap = self.backup_root / "com.empty.app" / "2026-12-10_00-00-00"
+        empty_snap.mkdir(parents=True, exist_ok=True)
+        rc, vr_emp = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "com.empty.app", "2026-12-10_00-00-00"])
+        self.assertEqual(rc, 0, vr_emp)
+        self.assertFalse(vr_emp["valid"])
+        self.assertEqual(vr_emp["files_checked"], 0)
+
+        # 4. Neo Backup snapshot verification (valid + TarSlip path traversal rejection!)
+        neo_ok = self.backup_root / "com.neo.app" / "2026-12-10-18-00-00-user_0"
+        make_tar_gz(neo_ok / "data.tar.gz", {"files/token.txt": b"hello"})
+        rc, vneo = self.run_json(
+            BACKUP_SH,
+            ["verify-snapshot", to_posix(self.backup_root), "com.neo.app", "2026-12-10-18-00-00-user_0"],
+        )
+        self.assertEqual(rc, 0, vneo)
+        self.assertTrue(vneo["valid"])
+        self.assertEqual(vneo["format"], "neobackup")
+
+        neo_evil = self.backup_root / "com.neo.evil" / "2026-12-10-19-00-00-user_0"
+        make_tar_gz(neo_evil / "data.tar.gz", {"../../etc/evil": b"pwn"})
+        rc, vevil = self.run_json(
+            BACKUP_SH,
+            ["verify-snapshot", to_posix(self.backup_root), "com.neo.evil", "2026-12-10-19-00-00-user_0"],
+        )
+        self.assertEqual(rc, 0, vevil)
+        self.assertFalse(vevil["valid"])
+        self.assertTrue(any("unsafe_path" in f for f in vevil["failed_files"]))
+
+        # 5. Path traversal in snapshot_id rejected
+        rc_t, vt = self.run_json(BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "app.baly.passenger", "../escape"])
+        self.assertNotEqual(rc_t, 0)
+        self.assertFalse(vt["ok"])
+
+    def test_clear_app_data_guards(self) -> None:
+        self._seed_mock_pm()
+        self.packages_list.write_text(
+            "app.baly.passenger 10367 0 /data/user/0/app.baly.passenger\n"
+            "com.vendor.sysapp 10055 0 /data/user/0/com.vendor.sysapp\n"
+            "com.android.phone 1001 0 /data/user/0/com.android.phone\n",
+            encoding="utf-8",
+        )
+
+        # 1. Protected GMS, Vector module, root managers blocked (rc=2)
+        for blocked_pkg in (
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.android.vending",
+            "com.akram.portablekeystore",
+            "me.weishu.kernelsu",
+            "com.rifsxd.ksunext",
+        ):
+            rc, j = self.run_json(BACKUP_SH, ["clear-app-data", blocked_pkg])
+            self.assertEqual(rc, 2, j)
+            self.assertFalse(j["ok"])
+            self.assertTrue(j["blocked"])
+
+        # 2. System UID (<10000) and non-3rd-party system app blocked (rc=2)
+        rc, j_uid = self.run_json(BACKUP_SH, ["clear-app-data", "com.android.phone"])
+        self.assertEqual(rc, 2, j_uid)
+        self.assertTrue(j_uid["blocked"])
+
+        rc, j_sys = self.run_json(BACKUP_SH, ["clear-app-data", "com.vendor.sysapp"])
+        self.assertEqual(rc, 2, j_sys)
+        self.assertTrue(j_sys["blocked"])
+
+        # 3. Valid 3rd-party user app succeeds and invokes pm clear
+        rc, j_ok = self.run_json(BACKUP_SH, ["clear-app-data", "app.baly.passenger"])
+        self.assertEqual(rc, 0, j_ok)
+        self.assertTrue(j_ok["ok"])
+        self.assertTrue(j_ok["cleared"])
+        self.assertIn("clear app.baly.passenger", self.pm_log.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

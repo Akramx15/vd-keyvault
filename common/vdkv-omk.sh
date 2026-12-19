@@ -653,6 +653,175 @@ omk_vector_sync_remove() {
   vdkv_run_android "$VDKV_VECTOR_CLI" scope rm "$VDKV_VECTOR_MOD_PKG" "${_pkg}/0" >/dev/null 2>&1
 }
 
+omk_vector_has_pkg() {
+  _pkg="$1"
+  [ -x "$VDKV_VECTOR_CLI" ] || return 1
+  for _vp in $(omk_vector_list_scope); do
+    if [ "$_vp" = "$_pkg" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+omk_vector_list() {
+  _vec_cli="false"
+  _vec_inst="false"
+  _vec_en="false"
+  _vec_scope_lines=""
+  if vdkv_get_pkg_uid "$VDKV_VECTOR_MOD_PKG" >/dev/null 2>&1; then
+    _vec_inst="true"
+  fi
+  if [ -x "$VDKV_VECTOR_CLI" ]; then
+    _vec_cli="true"
+    omk_vector_is_enabled && _vec_en="true"
+    _vec_scope_lines=$(omk_vector_list_scope)
+  fi
+
+  _scoop_lines=$(omk_read_scoop_lines "$VDKV_OMK_DIR/injector.toml")
+  _orphan_lines=""
+  _vg_viol_lines=""
+  _vg_safe="true"
+  _vec_cnt=0
+  if [ -n "$_vec_scope_lines" ]; then
+    for _vp in $_vec_scope_lines; do
+      [ -n "$_vp" ] || continue
+      _vec_cnt=$((_vec_cnt + 1))
+      if omk_is_protected_pkg "$_vp"; then
+        _vg_safe="false"
+        _vg_viol_lines="${_vg_viol_lines}${_vg_viol_lines:+
+}${_vp}"
+      fi
+      _in_s=0
+      for _sp in $_scoop_lines; do
+        if [ "$_sp" = "$_vp" ]; then
+          _in_s=1
+          break
+        fi
+      done
+      if [ "$_in_s" -eq 0 ]; then
+        _orphan_lines="${_orphan_lines}${_orphan_lines:+
+}${_vp}"
+      fi
+    done
+  fi
+
+  _vec_json=$(printf '%s\n' "$_vec_scope_lines" | vdkv_json_string_array_from_lines)
+  _orphan_json=$(printf '%s\n' "$_orphan_lines" | vdkv_json_string_array_from_lines)
+  _vg_viol_json=$(printf '%s\n' "$_vg_viol_lines" | vdkv_json_string_array_from_lines)
+  printf '{"ok":true,"vector_cli_available":%s,"vector_module_installed":%s,"vector_module_enabled":%s,"count":%s,"vector_scope":%s,"orphan_vector_scope":%s,"vector_gms_safe":%s,"vector_gms_violations":%s}\n' \
+    "$_vec_cli" "$_vec_inst" "$_vec_en" "$_vec_cnt" "$_vec_json" "$_orphan_json" "$_vg_safe" "$_vg_viol_json"
+  return 0
+}
+
+omk_vector_add() {
+  _pkg=""
+  _force_unsafe=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --force-unsafe) _force_unsafe=1 ;;
+      -*)
+        printf '{"ok":false,"error":"unknown_flag","flag":"%s"}\n' "$(vdkv_json_escape "$1")"
+        return 1
+        ;;
+      *)
+        if [ -z "$_pkg" ]; then
+          _pkg="$1"
+        else
+          printf '{"ok":false,"error":"unexpected_argument","arg":"%s"}\n' "$(vdkv_json_escape "$1")"
+          return 1
+        fi
+        ;;
+    esac
+    shift
+  done
+
+  if ! vdkv_validate_pkg "$_pkg"; then
+    printf '{"ok":false,"error":"invalid_package","package":"%s","message_en":"Invalid Android package name.","message_ar":"اسم حزمة أندرويد غير صالح."}\n' \
+      "$(vdkv_json_escape "$_pkg")"
+    return 1
+  fi
+
+  if omk_is_protected_pkg "$_pkg" && [ "$_force_unsafe" -ne 1 ]; then
+    printf '{"ok":false,"blocked":true,"package":"%s","error":"protected_gms_package","message_en":"Blocked: %s is protected to preserve ROM built-in PIF / TrickyStore (e.g., Evolution X). Pass --force-unsafe to override.","message_ar":"محظور للحماية: الحزمة %s محمية للحفاظ على PIF و TrickyStore المدمجين في الروم (مثل Evolution X). مرّر --force-unsafe للتجاوز."}\n' \
+      "$_pkg" "$_pkg" "$_pkg"
+    return 2
+  fi
+
+  if [ ! -x "$VDKV_VECTOR_CLI" ]; then
+    printf '{"ok":false,"error":"vector_cli_unavailable","package":"%s","message_en":"Vector / LSPosed CLI not found at %s.","message_ar":"أداة Vector / LSPosed CLI غير موجودة في المسار %s."}\n' \
+      "$_pkg" "$(vdkv_json_escape "$VDKV_VECTOR_CLI")" "$(vdkv_json_escape "$VDKV_VECTOR_CLI")"
+    return 1
+  fi
+
+  if ! omk_vector_sync_add "$_pkg"; then
+    printf '{"ok":false,"error":"vector_add_failed","package":"%s","message_en":"Failed to add %s to Vector Portable Keystore scope.","message_ar":"تعذّرت إضافة %s إلى سكوب Vector Portable Keystore."}\n' \
+      "$_pkg" "$_pkg" "$_pkg"
+    return 1
+  fi
+
+  _vec_en="false"
+  omk_vector_is_enabled && _vec_en="true"
+  _vec_lines=$(omk_vector_list_scope)
+  _in_vec="false"
+  for _vp in $_vec_lines; do
+    [ "$_vp" = "$_pkg" ] && { _in_vec="true"; break; }
+  done
+  _vec_json=$(printf '%s\n' "$_vec_lines" | vdkv_json_string_array_from_lines)
+  printf '{"ok":true,"action":"vector_add","package":"%s","in_vector_scope":%s,"vector_module_enabled":%s,"vector_scope":%s}\n' \
+    "$_pkg" "$_in_vec" "$_vec_en" "$_vec_json"
+  return 0
+}
+
+omk_vector_remove() {
+  _pkg=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -*)
+        printf '{"ok":false,"error":"unknown_flag","flag":"%s"}\n' "$(vdkv_json_escape "$1")"
+        return 1
+        ;;
+      *)
+        if [ -z "$_pkg" ]; then
+          _pkg="$1"
+        else
+          printf '{"ok":false,"error":"unexpected_argument","arg":"%s"}\n' "$(vdkv_json_escape "$1")"
+          return 1
+        fi
+        ;;
+    esac
+    shift
+  done
+
+  if ! vdkv_validate_pkg "$_pkg"; then
+    printf '{"ok":false,"error":"invalid_package","package":"%s","message_en":"Invalid Android package name.","message_ar":"اسم حزمة أندرويد غير صالح."}\n' \
+      "$(vdkv_json_escape "$_pkg")"
+    return 1
+  fi
+
+  if [ ! -x "$VDKV_VECTOR_CLI" ]; then
+    printf '{"ok":false,"error":"vector_cli_unavailable","package":"%s","message_en":"Vector / LSPosed CLI not found at %s.","message_ar":"أداة Vector / LSPosed CLI غير موجودة في المسار %s."}\n' \
+      "$_pkg" "$(vdkv_json_escape "$VDKV_VECTOR_CLI")" "$(vdkv_json_escape "$VDKV_VECTOR_CLI")"
+    return 1
+  fi
+
+  if ! omk_vector_sync_remove "$_pkg"; then
+    printf '{"ok":false,"error":"vector_remove_failed","package":"%s","message_en":"Failed to remove %s from Vector Portable Keystore scope.","message_ar":"تعذّرت إزالة %s من سكوب Vector Portable Keystore."}\n' \
+      "$_pkg" "$_pkg" "$_pkg"
+    return 1
+  fi
+
+  _vec_lines=$(omk_vector_list_scope)
+  _in_vec="false"
+  for _vp in $_vec_lines; do
+    [ "$_vp" = "$_pkg" ] && { _in_vec="true"; break; }
+  done
+  _vec_json=$(printf '%s\n' "$_vec_lines" | vdkv_json_string_array_from_lines)
+  printf '{"ok":true,"action":"vector_remove","package":"%s","in_vector_scope":%s,"vector_scope":%s}\n' \
+    "$_pkg" "$_in_vec" "$_vec_json"
+  return 0
+}
+
 # --- Public Commands / Functions ---
 
 omk_reload() {
@@ -833,27 +1002,66 @@ omk_status() {
     omk_vector_is_enabled && _vec_en="true"
     _vec_scope_lines=$(omk_vector_list_scope)
   fi
+
+  _vec_cnt=0
+  _orphan_lines=""
+  _vg_viol_lines=""
+  _vg_safe="true"
+  if [ -n "$_vec_scope_lines" ]; then
+    for _vp in $_vec_scope_lines; do
+      [ -n "$_vp" ] || continue
+      _vec_cnt=$((_vec_cnt + 1))
+      if omk_is_protected_pkg "$_vp"; then
+        _vg_safe="false"
+        _vg_viol_lines="${_vg_viol_lines}${_vg_viol_lines:+
+}${_vp}"
+      fi
+      _found_s=0
+      for _sp in $_scoop_lines; do
+        if [ "$_sp" = "$_vp" ]; then
+          _found_s=1
+          break
+        fi
+      done
+      if [ "$_found_s" -eq 0 ]; then
+        _orphan_lines="${_orphan_lines}${_orphan_lines:+
+}${_vp}"
+      fi
+    done
+  fi
   _vec_scope_json=$(printf '%s\n' "$_vec_scope_lines" | vdkv_json_string_array_from_lines)
+  _orphan_json=$(printf '%s\n' "$_orphan_lines" | vdkv_json_string_array_from_lines)
+  _vg_viol_json=$(printf '%s\n' "$_vg_viol_lines" | vdkv_json_string_array_from_lines)
+
+  _live_cfg_sha=""
+  if [ -f "$VDKV_OMK_DIR/config.toml" ]; then
+    _live_cfg_sha=$(vdkv_sha256 "$VDKV_OMK_DIR/config.toml" 2>/dev/null || true)
+  fi
 
   _pending="false"
   [ -f "$VDKV_POST_FS_SCRIPT" ] && _pending="true"
 
-  printf '{"ok":true,"omk_installed":%s,"omk_version":"%s","config_exists":%s,"injector_exists":%s,"keybox_exists":%s,"keymaster_db_exists":%s,"keymint_dat_exists":%s,"keymint_daemon_running":%s,"injector_daemon_running":%s,"keystore2_injected":%s,"crash_count":%s,"scoop":%s,"scoop_count":%s,"gms_shield_safe":%s,"gms_shield_violations":%s,"protected_packages":["com.google.android.gms","com.google.android.gsf","com.android.vending"],"vector_cli_available":%s,"vector_module_installed":%s,"vector_module_enabled":%s,"vector_scope":%s,"pending_reboot":%s}\n' \
+  printf '{"ok":true,"omk_installed":%s,"omk_version":"%s","config_exists":%s,"injector_exists":%s,"keybox_exists":%s,"keymaster_db_exists":%s,"keymint_dat_exists":%s,"keymint_daemon_running":%s,"injector_daemon_running":%s,"keystore2_injected":%s,"crash_count":%s,"scoop":%s,"scoop_count":%s,"gms_shield_safe":%s,"gms_shield_violations":%s,"protected_packages":["com.google.android.gms","com.google.android.gsf","com.android.vending"],"vector_cli_available":%s,"vector_module_installed":%s,"vector_module_enabled":%s,"vector_scope":%s,"vector_scope_count":%s,"orphan_vector_scope":%s,"vector_gms_safe":%s,"vector_gms_violations":%s,"live_config_sha256":"%s","pending_reboot":%s}\n' \
     "$_omk_inst" "$(vdkv_json_escape "$_omk_ver")" \
     "$_cfg" "$_inj" "$_kbx" "$_kdb" "$_kdt" \
     "$_km_run" "$_inj_run" "$_ks_inj" "$_crash" \
     "$_scoop_json" "$_scoop_cnt" "$_shield_safe" "$_viol_json" \
-    "$_vec_cli" "$_vec_inst" "$_vec_en" "$_vec_scope_json" "$_pending"
+    "$_vec_cli" "$_vec_inst" "$_vec_en" "$_vec_scope_json" "$_vec_cnt" \
+    "$_orphan_json" "$_vg_safe" "$_vg_viol_json" \
+    "$(vdkv_json_escape "$_live_cfg_sha")" "$_pending"
 }
 
 omk_add() {
   _pkg=""
   _force_unsafe=0
   _no_reload=0
+  _with_vector=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --force-unsafe) _force_unsafe=1 ;;
       --no-reload)    _no_reload=1 ;;
+      --with-vector)  _with_vector=1 ;;
+      --no-vector)    _with_vector=0 ;;
       -*)
         printf '{"ok":false,"error":"unknown_flag","flag":"%s"}\n' "$(vdkv_json_escape "$1")"
         return 1
@@ -905,11 +1113,17 @@ omk_add() {
     [ -f "$_toml" ] || omk_write_scoop_file "$_toml" "$_new" || return 1
   fi
 
+  # v1.0.1: Vector (StrongBox Strip) is decoupled by default — only sync if --with-vector was requested.
   _vec_synced="false"
-  if [ -x "$VDKV_VECTOR_CLI" ]; then
+  if [ "$_with_vector" -eq 1 ] && [ -x "$VDKV_VECTOR_CLI" ]; then
     if omk_vector_sync_add "$_pkg"; then
       _vec_synced="true"
     fi
+  fi
+
+  _in_vec="false"
+  if [ -x "$VDKV_VECTOR_CLI" ] && omk_vector_has_pkg "$_pkg"; then
+    _in_vec="true"
   fi
 
   _reloaded="false"
@@ -922,17 +1136,20 @@ omk_add() {
 
   _final_scoop=$(omk_read_scoop_lines "$_toml")
   _scoop_json=$(printf '%s\n' "$_final_scoop" | vdkv_json_string_array_from_lines)
-  printf '{"ok":true,"action":"add","package":"%s","already_present":%s,"scoop":%s,"vector_synced":%s,"reloaded":%s}\n' \
-    "$_pkg" "$_already" "$_scoop_json" "$_vec_synced" "$_reloaded"
+  printf '{"ok":true,"action":"add","package":"%s","already_present":%s,"scoop":%s,"vector_synced":%s,"in_vector_scope":%s,"reloaded":%s}\n' \
+    "$_pkg" "$_already" "$_scoop_json" "$_vec_synced" "$_in_vec" "$_reloaded"
   return 0
 }
 
 omk_remove() {
   _pkg=""
   _no_reload=0
+  _with_vector=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --no-reload) _no_reload=1 ;;
+      --no-reload)   _no_reload=1 ;;
+      --with-vector) _with_vector=1 ;;
+      --no-vector)   _with_vector=0 ;;
       -*)
         printf '{"ok":false,"error":"unknown_flag","flag":"%s"}\n' "$(vdkv_json_escape "$1")"
         return 1
@@ -975,11 +1192,17 @@ omk_remove() {
     }
   fi
 
+  # v1.0.1: Decoupled from Vector by default — only remove Vector scope if --with-vector was requested.
   _vec_synced="false"
-  if [ -x "$VDKV_VECTOR_CLI" ]; then
+  if [ "$_with_vector" -eq 1 ] && [ -x "$VDKV_VECTOR_CLI" ]; then
     if omk_vector_sync_remove "$_pkg"; then
       _vec_synced="true"
     fi
+  fi
+
+  _in_vec="false"
+  if [ -x "$VDKV_VECTOR_CLI" ] && omk_vector_has_pkg "$_pkg"; then
+    _in_vec="true"
   fi
 
   _reloaded="false"
@@ -992,8 +1215,8 @@ omk_remove() {
 
   _final_scoop=$(omk_read_scoop_lines "$_toml")
   _scoop_json=$(printf '%s\n' "$_final_scoop" | vdkv_json_string_array_from_lines)
-  printf '{"ok":true,"action":"remove","package":"%s","was_present":%s,"scoop":%s,"vector_synced":%s,"reloaded":%s}\n' \
-    "$_pkg" "$_was_present" "$_scoop_json" "$_vec_synced" "$_reloaded"
+  printf '{"ok":true,"action":"remove","package":"%s","was_present":%s,"scoop":%s,"vector_synced":%s,"in_vector_scope":%s,"reloaded":%s}\n' \
+    "$_pkg" "$_was_present" "$_scoop_json" "$_vec_synced" "$_in_vec" "$_reloaded"
   return 0
 }
 
@@ -1051,6 +1274,11 @@ omk_inspect() {
   _omk_super_cnt=0
   _omk_keys_json="[]"
   _hw_key_cnt=0
+  _hw_sb_cnt=0
+  _hw_shadow_cnt=0
+  _hw_active_cnt=0
+  _hw_keys_json="[]"
+  : > "$_td/omk_aliases.txt"
 
   if [ "$_installed" = "true" ] && vdkv_validate_uint "$_uid"; then
     # 1. Inspect OMK keymaster.db (read-only snapshot)
@@ -1093,6 +1321,7 @@ omk_inspect() {
         if [ -n "$_rows" ]; then
           _omk_key_cnt=$(printf '%s\n' "$_rows" | awk 'NF>0{c++} END{print c+0}')
           _omk_super_cnt=$(printf '%s\n' "$_rows" | awk -F "$VDKV_US" '$5 == 1 {c++} END{print c+0}')
+          printf '%s\n' "$_rows" | awk -F "$VDKV_US" 'NF >= 2 && $2 != "" { print $2 }' > "$_td/omk_aliases.txt"
           _omk_keys_json=$(printf '%s\n' "$_rows" | awk -F "$VDKV_US" '
             function algo_name(id) {
               if (id == 1) return "RSA"
@@ -1122,12 +1351,101 @@ omk_inspect() {
       fi
     fi
 
-    # 2. Inspect Hardware TEE /data/misc/keystore/persistent.sqlite
+    # 2. Inspect Hardware TEE / StrongBox /data/misc/keystore/persistent.sqlite
     if [ -f "$VDKV_SYS_KEYSTORE_DB" ] && vdkv_sqlite_snapshot "$VDKV_SYS_KEYSTORE_DB" "$_td/sys.db"; then
       _has_ske=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null)
       if [ "$_has_ske" = "1" ]; then
-        _hc=$(vdkv_sqlite3 "$_td/sys.db" "SELECT COUNT(*) FROM keyentry WHERE domain = 0 AND namespace = ${_uid};" 2>/dev/null)
-        vdkv_validate_uint "$_hc" && _hw_key_cnt="$_hc"
+        _has_skp=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyparameter';" 2>/dev/null)
+        _salgo_expr="-1"
+        _ssize_expr="0"
+        _ssb_expr="0"
+        _ssl_expr="1"
+        if [ "$_has_skp" = "1" ]; then
+          _salgo_expr="COALESCE((SELECT CAST(p.data AS INTEGER) FROM keyparameter p WHERE p.keyentryid = k.id AND p.tag = 268435458 LIMIT 1), -1)"
+          _ssize_expr="COALESCE((SELECT CAST(p.data AS INTEGER) FROM keyparameter p WHERE p.keyentryid = k.id AND p.tag = 805306371 LIMIT 1), 0)"
+          # AOSP SecurityLevel: 0=SOFTWARE, 1=TRUSTED_ENVIRONMENT, 2=STRONGBOX (100=KEYSTORE-enforced tags)
+          _ssb_expr="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
+          _ssl_expr="COALESCE((SELECT MAX(p.security_level) FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level IN (0, 1, 2)), 1)"
+        fi
+
+        _hw_rows=$(vdkv_sqlite3 -separator "$VDKV_US" "$_td/sys.db" "
+          SELECT k.id,
+                 replace(replace(COALESCE(CAST(k.alias AS TEXT), ''), char(10), ' '), char(13), ''),
+                 COALESCE(k.state, 0),
+                 ${_ssb_expr},
+                 ${_ssl_expr},
+                 ${_salgo_expr},
+                 ${_ssize_expr}
+          FROM keyentry k
+          WHERE k.domain = 0 AND k.namespace = ${_uid}
+          ORDER BY k.id;
+        " 2>/dev/null || true)
+
+        if [ -n "$_hw_rows" ]; then
+          printf '%s\n' "$_hw_rows" > "$_td/hw_rows.txt"
+          _hw_summary=$(awk -F "$VDKV_US" -v in_omk="$_in_omk" -v af="$_td/omk_aliases.txt" '
+            BEGIN {
+              while ((getline al < af) > 0) {
+                if (al != "") omk_al[al] = 1
+              }
+              close(af)
+              tot = 0; sb = 0; sh = 0; act = 0
+            }
+            NF >= 7 {
+              tot++
+              is_sb = ($4 + 0 == 1) ? 1 : 0
+              if (is_sb) sb++
+              is_sh = (in_omk == "true" && !is_sb && $2 != "" && ($2 in omk_al)) ? 1 : 0
+              if (is_sh) sh++
+              else act++
+            }
+            END { printf "%d %d %d %d\n", tot, sb, sh, act }
+          ' "$_td/hw_rows.txt")
+          _hw_key_cnt=$(printf '%s' "$_hw_summary" | awk '{print $1+0}')
+          _hw_sb_cnt=$(printf '%s' "$_hw_summary" | awk '{print $2+0}')
+          _hw_shadow_cnt=$(printf '%s' "$_hw_summary" | awk '{print $3+0}')
+          _hw_active_cnt=$(printf '%s' "$_hw_summary" | awk '{print $4+0}')
+
+          _hw_keys_json=$(awk -F "$VDKV_US" -v in_omk="$_in_omk" -v af="$_td/omk_aliases.txt" '
+            function algo_name(id) {
+              if (id == 1) return "RSA"
+              if (id == 3) return "EC"
+              if (id == 32) return "AES"
+              if (id == 33) return "3DES"
+              if (id == 128) return "HMAC"
+              return "UNKNOWN"
+            }
+            function sec_name(sl) {
+              if (sl == 2) return "STRONGBOX"
+              if (sl == 1) return "TEE"
+              if (sl == 0) return "SOFTWARE"
+              return "TEE"
+            }
+            BEGIN {
+              while ((getline al < af) > 0) {
+                if (al != "") omk_al[al] = 1
+              }
+              close(af)
+              printf "["; first = 1
+            }
+            NF >= 7 {
+              raw_alias = $2
+              alias = raw_alias
+              gsub(/\\/, "\\\\", alias)
+              gsub(/"/, "\\\"", alias)
+              gsub(/\t/, "\\t", alias)
+              is_sb = ($4 + 0 == 1) ? 1 : 0
+              sl = $5 + 0
+              aid = $6 + 0
+              is_sh = (in_omk == "true" && !is_sb && raw_alias != "" && (raw_alias in omk_al)) ? 1 : 0
+              if (!first) printf ","
+              printf "{\"id\":%s,\"alias\":\"%s\",\"state\":%s,\"is_strongbox\":%s,\"security_level\":\"%s\",\"algorithm_id\":%d,\"algorithm\":\"%s\",\"key_size\":%d,\"shadowed_by_omk\":%s}",
+                $1, alias, $3 + 0, (is_sb ? "true" : "false"), sec_name(sl), aid, algo_name(aid), $7 + 0, (is_sh ? "true" : "false")
+              first = 0
+            }
+            END { printf "]" }
+          ' "$_td/hw_rows.txt")
+        fi
       fi
     fi
   fi
@@ -1158,7 +1476,35 @@ omk_inspect() {
 
   rm -rf "$_td"
 
-  # 4. Determine Readiness & Bilingual Advice
+  # 4. Determine Vector Recommendation, Readiness & Bilingual Advice
+  _vec_rec="false"
+  if [ "$_hw_sb_cnt" -gt 0 ] || [ "$_omk_super_cnt" -gt 0 ]; then
+    _vec_rec="true"
+  fi
+
+  _vec_adv_en=""
+  _vec_adv_ar=""
+  if [ "$_prot" = "true" ]; then
+    _vec_adv_en="Keep Vector (StrongBox Strip) OFF for protected GMS packages."
+    _vec_adv_ar="أبقِ Vector (إزالة StrongBox) مطفأً لحزم GMS المحمية."
+  elif [ "$_vec_rec" = "true" ]; then
+    if [ "$_in_vec" = "true" ]; then
+      _vec_adv_en="Vector (StrongBox Strip) is ON and recommended for this app (StrongBox or LSKF keys detected)."
+      _vec_adv_ar="خيار Vector (إزالة StrongBox) مفعّل وموصى به لهذا التطبيق (تم رصد مفاتيح StrongBox أو مقيدة بالقفل)."
+    else
+      _vec_adv_en="Recommended: enable Vector (StrongBox Strip) for this app because StrongBox or LSKF-bound keys were detected."
+      _vec_adv_ar="موصى به: فعّل خيار Vector (إزالة StrongBox) لهذا التطبيق لأنه يستخدم مفاتيح StrongBox أو مقيدة بقفل الشاشة."
+    fi
+  else
+    if [ "$_in_vec" = "true" ]; then
+      _vec_adv_en="Optional: 0 StrongBox/LSKF keys detected. You can turn Vector OFF to run pure OMK-only mode with zero Xposed injection."
+      _vec_adv_ar="اختياري: لم تُرصد مفاتيح StrongBox أو مقيدة بالقفل. يمكنك إطفاء Vector لتشغيل التطبيق بـ OMK فقط دون أي حقن Xposed."
+    else
+      _vec_adv_en="OMK-only mode recommended (0 StrongBox/LSKF keys detected — no Xposed injection needed)."
+      _vec_adv_ar="وضع OMK فقط كافٍ وموصى به (0 مفاتيح StrongBox/مقيدة بالقفل — لا حاجة لحقن Xposed)."
+    fi
+  fi
+
   _readiness="not_in_omk"
   _advice_en=""
   _advice_ar=""
@@ -1166,37 +1512,45 @@ omk_inspect() {
   if [ "$_in_omk" != "true" ]; then
     _readiness="not_in_omk"
     if [ "$_prot" = "true" ]; then
-      _advice_en="Protected Google Play / GMS package. Keep out of OhMyKeymint to preserve ROM built-in PIF / TrickyStore."
-      _advice_ar="حزمة محمية تابعة لخدمات Google Play / GMS. أبقها خارج OhMyKeymint للحفاظ على PIF و TrickyStore المدمجين في الروم."
+      _advice_en="Protected Google Play / GMS package. Keep out of OhMyKeymint & Vector to preserve ROM built-in PIF / TrickyStore."
+      _advice_ar="حزمة محمية تابعة لخدمات Google Play / GMS. أبقها خارج OhMyKeymint و Vector للحفاظ على PIF و TrickyStore المدمجين في الروم."
+    elif [ "$_hw_sb_cnt" -gt 0 ]; then
+      _advice_en="Not in OhMyKeymint yet (${_hw_sb_cnt} StrongBox key(s) detected). Enable both OMK and Vector (StrongBox Strip), then clear app data and log in once."
+      _advice_ar="التطبيق غير مضاف إلى OhMyKeymint بعد (تم رصد ${_hw_sb_cnt} مفتاح StrongBox). فعّل كلاً من OMK و Vector (إزالة StrongBox)، ثم امسح بيانات التطبيق وسجّل الدخول مرة واحدة."
     else
-      _advice_en="Not in OhMyKeymint yet. Add this app to OMK (and Vector Portable Keystore), then clear app data and log in once so new keys are stored portably."
-      _advice_ar="التطبيق غير مضاف إلى OhMyKeymint بعد. أضفه إلى OMK (وسكوب Vector Portable Keystore)، ثم امسح بيانات التطبيق وسجّل الدخول مرة واحدة لإنشاء مفاتيح قابلة للنقل."
+      _advice_en="Not in OhMyKeymint yet. Enable OMK (keep Vector OFF unless StrongBox/LSKF keys appear), then clear app data and log in once so keys are stored portably."
+      _advice_ar="التطبيق غير مضاف إلى OhMyKeymint بعد. فعّل OMK (وأبقِ Vector مطفأً إلا إذا ظهرت مفاتيح StrongBox/مقيدة بالقفل)، ثم امسح بيانات التطبيق وسجّل الدخول مرة واحدة."
     fi
-  elif [ "$_hw_key_cnt" -gt 0 ] || [ "$_omk_super_cnt" -gt 0 ]; then
+  elif [ "$_hw_active_cnt" -gt 0 ] || [ "$_omk_super_cnt" -gt 0 ]; then
     _readiness="needs_regen"
-    if [ "$_hw_key_cnt" -gt 0 ] && [ "$_omk_super_cnt" -gt 0 ]; then
-      _advice_en="App has ${_hw_key_cnt} Hardware TEE key(s) and ${_omk_super_cnt} super-encrypted OMK key(s). Ensure Vector Portable Keystore is enabled & scoped for this app, then Clear App Data and re-login once."
-      _advice_ar="التطبيق يملك ${_hw_key_cnt} مفتاح/مفاتيح داخل Hardware TEE و ${_omk_super_cnt} مفتاح مشفّر بقفل الشاشة في OMK. تأكد من تفعيل Vector Portable Keystore لهذا التطبيق، ثم امسح بياناته وسجّل الدخول مرة واحدة."
-    elif [ "$_hw_key_cnt" -gt 0 ]; then
-      _advice_en="App is in OhMyKeymint, but ${_hw_key_cnt} key(s) still live in Hardware TEE (created before adding to OMK). Clear App Data and re-login once to regenerate portable keys in OMK."
-      _advice_ar="التطبيق مضاف إلى OhMyKeymint، لكن لا يزال لديه ${_hw_key_cnt} مفتاح/مفاتيح داخل Hardware TEE (أُنشئت قبل الإضافة). امسح بيانات التطبيق وسجّل الدخول مرة واحدة لإعادة توليد مفاتيح قابلة للنقل داخل OMK."
+    if [ "$_hw_sb_cnt" -gt 0 ] || [ "$_omk_super_cnt" -gt 0 ]; then
+      _advice_en="App has ${_hw_sb_cnt} StrongBox key(s) and ${_omk_super_cnt} LSKF super-encrypted OMK key(s) (${_hw_active_cnt} active HW key(s)). Enable Vector (StrongBox Strip), then Clear App Data and re-login once."
+      _advice_ar="التطبيق يملك ${_hw_sb_cnt} مفتاح StrongBox و ${_omk_super_cnt} مفتاح مشفّر بقفل الشاشة في OMK (${_hw_active_cnt} مفتاح هاردوير نشط). فعّل Vector (إزالة StrongBox) لهذا التطبيق، ثم امسح بياناته وسجّل الدخول مرة واحدة."
     else
-      _advice_en="App has ${_omk_super_cnt} super-encrypted OMK key(s) (LSKF/AFU bound). Enable Vector Portable Keystore for this app, then Clear App Data and re-login once."
-      _advice_ar="التطبيق يملك ${_omk_super_cnt} مفتاح مشفّر بقفل الشاشة داخل OMK. فعّل موديول Vector Portable Keystore لهذا التطبيق، ثم امسح بياناته وسجّل الدخول مرة واحدة."
+      _advice_en="App is in OhMyKeymint, but ${_hw_active_cnt} key(s) still live in Hardware TEE (created before adding to OMK). Clear App Data and re-login once to regenerate portable keys in OMK (OMK-only is enough)."
+      _advice_ar="التطبيق مضاف إلى OhMyKeymint، لكن لا يزال لديه ${_hw_active_cnt} مفتاح/مفاتيح نشطة داخل Hardware TEE (أُنشئت قبل الإضافة). امسح بيانات التطبيق وسجّل الدخول مرة واحدة لإعادة توليدها داخل OMK (لا حاجة لـ Vector)."
     fi
   else
     _readiness="ready"
     if [ "$_omk_key_cnt" -gt 0 ]; then
-      if [ "$_vec_avail" = "true" ] && [ "$_in_vec" != "true" ]; then
-        _advice_en="Ready for Format Data (${_omk_key_cnt} portable OMK key(s), 0 Hardware TEE keys). Tip: also add to Vector Portable Keystore scope to prevent StrongBox/LSKF keys on future updates."
-        _advice_ar="جاهز للفرمتة وتغيير الروم (${_omk_key_cnt} مفتاح قابل للنقل في OMK و 0 مفاتيح هاردوير). نصيحة: أضفه أيضاً إلى سكوب Vector Portable Keystore لمنع StrongBox في التحديثات القادمة."
+      if [ "$_hw_shadow_cnt" -gt 0 ]; then
+        _advice_en="Ready for Format Data & ROM changes! ${_omk_key_cnt} portable key(s) in OhMyKeymint (${_hw_shadow_cnt} legacy Hardware TEE key(s) share the same alias and are safely shadowed by OMK)."
+        _advice_ar="جاهز للفرمتة وتغيير الروم! يوجد ${_omk_key_cnt} مفتاح قابل للنقل داخل OhMyKeymint (ملاحظة: ${_hw_shadow_cnt} مفتاح قديم في الهاردوير بنفس الاسم محجوب تماماً بواسطة OMK)."
+      elif [ "$_in_vec" = "true" ]; then
+        _advice_en="Ready for Format Data & ROM changes! ${_omk_key_cnt} portable key(s) in OhMyKeymint, 0 active Hardware TEE keys, 0 super-encrypted keys. Tip: Vector can be turned OFF if the app works fine without it."
+        _advice_ar="جاهز تماماً للفرمتة وتغيير الروم! يوجد ${_omk_key_cnt} مفتاح قابل للنقل في OhMyKeymint و 0 مفاتيح هاردوير نشطة. نصيحة: يمكنك إطفاء Vector إن لم يحتج التطبيق لإزالة StrongBox."
       else
-        _advice_en="Ready for Format Data & ROM changes! ${_omk_key_cnt} portable key(s) in OhMyKeymint, 0 Hardware TEE keys, 0 super-encrypted keys."
-        _advice_ar="جاهز تماماً للفرمتة وتغيير الروم! يوجد ${_omk_key_cnt} مفتاح/مفاتيح قابلة للنقل داخل OhMyKeymint و 0 مفاتيح مرتبطة بالهاردوير."
+        _advice_en="Ready for Format Data & ROM changes! ${_omk_key_cnt} portable key(s) in OhMyKeymint (pure OMK-only mode, 0 Hardware TEE keys, 0 super-encrypted keys)."
+        _advice_ar="جاهز تماماً للفرمتة وتغيير الروم! يوجد ${_omk_key_cnt} مفتاح قابل للنقل داخل OhMyKeymint (وضع OMK فقط دون حقن Xposed و 0 مفاتيح هاردوير)."
       fi
     else
-      _advice_en="In OhMyKeymint with 0 Keystore keys (no hardware-bound keys). Safe to back up; if you have not logged in yet, log in and re-inspect."
-      _advice_ar="التطبيق مضاف إلى OhMyKeymint ولا توجد لديه مفاتيح Keystore بعد (0 مفاتيح هاردوير). آمن للنسخ الاحتياطي، وإذا لم تسجّل الدخول بعد فسجّل الدخول ثم افحصه مجدداً."
+      if [ "$_in_vec" = "true" ]; then
+        _advice_en="In OhMyKeymint with 0 Keystore keys (no hardware-bound keys). Safe to back up; tip: you can turn Vector OFF to avoid unnecessary Xposed injection."
+        _advice_ar="التطبيق مضاف إلى OhMyKeymint ولا توجد لديه مفاتيح Keystore بعد (0 مفاتيح هاردوير). آمن للنسخ الاحتياطي، وننصح بإطفاء Vector لتجنب حقن Xposed غير الضروري."
+      else
+        _advice_en="In OhMyKeymint (OMK-only, Vector OFF) with 0 Keystore keys. Safe to back up; if you have not logged in yet, log in and re-inspect."
+        _advice_ar="التطبيق مضاف إلى OhMyKeymint (وضع OMK فقط دون Vector) ولا توجد لديه مفاتيح Keystore بعد. آمن للنسخ الاحتياطي، وإذا لم تسجّل الدخول بعد فسجّل الدخول ثم افحصه مجدداً."
+      fi
     fi
   fi
 
@@ -1205,9 +1559,12 @@ omk_inspect() {
   _ssaid_json="null"
   [ -n "$_ssaid" ] && _ssaid_json="\"$(vdkv_json_escape "$_ssaid")\""
 
-  printf '{"ok":true,"package":"%s","installed":%s,"uid":%s,"in_omk":%s,"in_vector_scope":%s,"vector_cli_available":%s,"protected_gms":%s,"ssaid":%s,"omk_key_count":%s,"omk_super_encrypted_count":%s,"omk_keys":%s,"hw_key_count":%s,"account_count":%s,"account_types":%s,"readiness":"%s","advice_en":"%s","advice_ar":"%s"}\n' \
+  printf '{"ok":true,"package":"%s","installed":%s,"uid":%s,"in_omk":%s,"in_vector_scope":%s,"vector_cli_available":%s,"protected_gms":%s,"ssaid":%s,"omk_key_count":%s,"omk_super_encrypted_count":%s,"omk_keys":%s,"hw_key_count":%s,"hw_strongbox_count":%s,"hw_shadowed_count":%s,"hw_active_count":%s,"hw_keys":%s,"vector_recommended":%s,"vector_advice_en":"%s","vector_advice_ar":"%s","account_count":%s,"account_types":%s,"readiness":"%s","advice_en":"%s","advice_ar":"%s"}\n' \
     "$_pkg" "$_installed" "$_uid_json" "$_in_omk" "$_in_vec" "$_vec_avail" "$_prot" "$_ssaid_json" \
-    "$_omk_key_cnt" "$_omk_super_cnt" "$_omk_keys_json" "$_hw_key_cnt" "$_acct_cnt" "$_acct_types_json" \
+    "$_omk_key_cnt" "$_omk_super_cnt" "$_omk_keys_json" \
+    "$_hw_key_cnt" "$_hw_sb_cnt" "$_hw_shadow_cnt" "$_hw_active_cnt" "$_hw_keys_json" \
+    "$_vec_rec" "$(vdkv_json_escape "$_vec_adv_en")" "$(vdkv_json_escape "$_vec_adv_ar")" \
+    "$_acct_cnt" "$_acct_types_json" \
     "$_readiness" "$(vdkv_json_escape "$_advice_en")" "$(vdkv_json_escape "$_advice_ar")"
   return 0
 }
@@ -1230,6 +1587,7 @@ omk_batch_status() {
   omk_vector_list_scope > "$_td/vec.txt"
 
   : > "$_td/omk_counts.txt"
+  : > "$_td/omk_aliases.tsv"
   if [ -f "$VDKV_OMK_KEYMASTER_DB" ] && vdkv_sqlite_snapshot "$VDKV_OMK_KEYMASTER_DB" "$_td/omk.db"; then
     _h=$(vdkv_sqlite3 "$_td/omk.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null)
     if [ "$_h" = "1" ]; then
@@ -1251,16 +1609,26 @@ omk_batch_status() {
           SELECT namespace, COUNT(*), 0 FROM keyentry WHERE domain = 0 AND namespace >= 10000 GROUP BY namespace;
         " > "$_td/omk_counts.txt" 2>/dev/null || true
       fi
+      vdkv_sqlite3 -separator "$VDKV_US" "$_td/omk.db" "
+        SELECT namespace, replace(replace(COALESCE(CAST(alias AS TEXT), ''), char(10), ' '), char(13), '')
+        FROM keyentry WHERE domain = 0 AND namespace >= 10000;
+      " > "$_td/omk_aliases.tsv" 2>/dev/null || true
     fi
   fi
 
-  : > "$_td/hw_counts.txt"
+  : > "$_td/hw_rows.tsv"
   if [ -f "$VDKV_SYS_KEYSTORE_DB" ] && vdkv_sqlite_snapshot "$VDKV_SYS_KEYSTORE_DB" "$_td/sys.db"; then
     _h=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null)
     if [ "$_h" = "1" ]; then
-      vdkv_sqlite3 -separator ' ' "$_td/sys.db" "
-        SELECT namespace, COUNT(*) FROM keyentry WHERE domain = 0 AND namespace >= 10000 GROUP BY namespace;
-      " > "$_td/hw_counts.txt" 2>/dev/null || true
+      _hkp=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyparameter';" 2>/dev/null)
+      _sb_col="0"
+      [ "$_hkp" = "1" ] && _sb_col="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
+      vdkv_sqlite3 -separator "$VDKV_US" "$_td/sys.db" "
+        SELECT k.namespace,
+               replace(replace(COALESCE(CAST(k.alias AS TEXT), ''), char(10), ' '), char(13), ''),
+               ${_sb_col}
+        FROM keyentry k WHERE k.domain = 0 AND k.namespace >= 10000;
+      " > "$_td/hw_rows.tsv" 2>/dev/null || true
     fi
   fi
 
@@ -1279,9 +1647,10 @@ omk_batch_status() {
     awk '$2 ~ /^[0-9]+$/ { print $1, $2 }' "$VDKV_PACKAGES_LIST" > "$_td/pkgs.txt" 2>/dev/null || true
   fi
 
-  awk -v fmt="$_fmt" \
+  awk -v fmt="$_fmt" -v us="$VDKV_US" \
       -v f1="$_td/scoop.txt" -v f2="$_td/vec.txt" -v f3="$_td/omk_counts.txt" \
-      -v f4="$_td/hw_counts.txt" -v f5="$_td/acct_counts.txt" -v f6="$_td/pkgs.txt" '
+      -v f4="$_td/hw_rows.tsv" -v f5="$_td/acct_counts.txt" -v f6="$_td/pkgs.txt" \
+      -v f7="$_td/omk_aliases.tsv" '
     BEGIN {
       while ((getline line < f1) > 0) { split(line, a); if (a[1] != "") scoop[a[1]] = 1 }
       close(f1)
@@ -1289,7 +1658,24 @@ omk_batch_status() {
       close(f2)
       while ((getline line < f3) > 0) { split(line, a); if (a[1] != "") { omk_k[a[1]] = a[2] + 0; omk_s[a[1]] = a[3] + 0 } }
       close(f3)
-      while ((getline line < f4) > 0) { split(line, a); if (a[1] != "") hw_k[a[1]] = a[2] + 0 }
+      while ((getline line < f7) > 0) {
+        n = split(line, a, us)
+        if (n >= 2 && a[1] != "" && a[2] != "") omk_al[a[1] us a[2]] = 1
+      }
+      close(f7)
+      while ((getline line < f4) > 0) {
+        n = split(line, a, us)
+        if (n >= 3 && a[1] != "") {
+          u = a[1]; al = a[2]; sb = a[3] + 0
+          hw_tot[u]++
+          if (sb == 1) hw_sb[u]++
+          if (sb == 0 && al != "" && ((u us al) in omk_al)) {
+            hw_sh[u]++
+          } else {
+            hw_unsh[u]++
+          }
+        }
+      }
       close(f4)
       while ((getline line < f5) > 0) { split(line, a); if (a[1] != "") acct[a[1]] = a[2] + 0 }
       close(f5)
@@ -1303,18 +1689,22 @@ omk_batch_status() {
         in_v = (pkg in vec) ? 1 : 0
         ok = (uid in omk_k) ? omk_k[uid] : 0
         os = (uid in omk_s) ? omk_s[uid] : 0
-        hk = (uid in hw_k) ? hw_k[uid] : 0
+        hk = (uid in hw_tot) ? hw_tot[uid] : 0
+        hsb = (uid in hw_sb) ? hw_sb[uid] : 0
+        hsh = (in_o && (uid in hw_sh)) ? hw_sh[uid] : 0
+        hact = in_o ? ((uid in hw_unsh) ? hw_unsh[uid] : 0) : hk
         ac = (pkg in acct) ? acct[pkg] : 0
+        vrec = (hsb > 0 || os > 0) ? 1 : 0
         if (!in_o) r = "not_in_omk"
-        else if (hk > 0 || os > 0) r = "needs_regen"
+        else if (hact > 0 || os > 0) r = "needs_regen"
         else r = "ready"
         if (fmt == "tsv") {
-          printf "%s\t%d\t%d\t%d\t%d\t%d\t%s\n", pkg, in_o, ok, hk, ac, in_v, r
+          printf "%s\t%d\t%d\t%d\t%d\t%d\t%s\n", pkg, in_o, ok, hact, ac, in_v, r
         } else {
           if (first_json == 0) { printf "{\"ok\":true,\"apps\":{"; first_json = 1 }
           else printf ","
-          printf "\"%s\":{\"in_omk\":%s,\"omk_keys\":%d,\"hw_keys\":%d,\"accounts\":%d,\"in_vector\":%s,\"readiness\":\"%s\"}",
-            pkg, (in_o ? "true" : "false"), ok, hk, ac, (in_v ? "true" : "false"), r
+          printf "\"%s\":{\"in_omk\":%s,\"omk_keys\":%d,\"omk_super_encrypted\":%d,\"hw_keys\":%d,\"hw_active\":%d,\"hw_shadowed\":%d,\"hw_strongbox\":%d,\"accounts\":%d,\"in_vector\":%s,\"vector_recommended\":%s,\"readiness\":\"%s\"}",
+            pkg, (in_o ? "true" : "false"), ok, os, hk, hact, hsh, hsb, ac, (in_v ? "true" : "false"), (vrec ? "true" : "false"), r
         }
       }
       close(f6)
@@ -1337,12 +1727,15 @@ vdkv_omk_main() {
     list|omk_list|omk-list)             omk_list "$@" ;;
     add|omk_add|omk-add)                omk_add "$@" ;;
     remove|rm|omk_remove|omk-remove)    omk_remove "$@" ;;
+    vector-add|vector_add)              omk_vector_add "$@" ;;
+    vector-remove|vector_remove|vector-rm) omk_vector_remove "$@" ;;
+    vector-list|vector_list)            omk_vector_list "$@" ;;
     reload|omk_reload|omk-reload)       omk_reload "$@" ;;
     inspect|omk_inspect|omk-inspect)    omk_inspect "$@" ;;
     batch-status|batch|omk_batch_status) omk_batch_status "$@" ;;
     batch-tsv)                          omk_batch_status --tsv ;;
     *)
-      printf '{"ok":false,"error":"unknown_command","usage":"vdkv-omk.sh <status|list|add|remove|reload|inspect|batch-status|batch-tsv> [args]"}\n'
+      printf '{"ok":false,"error":"unknown_command","usage":"vdkv-omk.sh <status|list|add|remove|vector-add|vector-remove|vector-list|reload|inspect|batch-status|batch-tsv> [args]"}\n'
       return 1
       ;;
   esac

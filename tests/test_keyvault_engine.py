@@ -495,12 +495,13 @@ class TestKeyVaultEngine(unittest.TestCase):
             self.assertFalse((env.omk_state / "restart.injector").exists())
 
             # 2. Add normal app -> updates quoted TOML, preserves [main]/[filter]/[intercept],
-            #    syncs Vector (without wiping com.existing.other!), triggers restart.injector
+            #    triggers restart.injector, and leaves Vector scope UNTOUCHED by default (v1.0.1 decoupling!).
             rc, j = env.run_json(OMK_SH, "add", "app.baly.passenger")
             self.assertEqual(rc, 0, j)
             self.assertTrue(j["ok"])
             self.assertEqual(j["scoop"], ["com.akram.pktest", "app.baly.passenger"])
-            self.assertTrue(j["vector_synced"])
+            self.assertFalse(j["vector_synced"])
+            self.assertFalse(j["in_vector_scope"])
             self.assertTrue(j["reloaded"])
             self.assertTrue((env.omk_state / "restart.injector").exists())
 
@@ -514,7 +515,17 @@ class TestKeyVaultEngine(unittest.TestCase):
             self.assertTrue(parsed["filter"]["block_android_package"])
             self.assertTrue(parsed["intercept"]["get_key_entry"])
 
-            # Verify Vector module enabled AND pre-existing app preserved in scope!
+            # Verify Vector module stayed disabled & pre-existing scope untouched!
+            self.assertEqual((env.vector_state / "enabled").read_text().strip(), "disabled")
+            scope_items = (env.vector_state / "scope.txt").read_text().splitlines()
+            self.assertIn("com.existing.other", scope_items)
+            self.assertNotIn("app.baly.passenger", scope_items)
+
+            # 2b. Explicit --with-vector (or independent vector-add) enables Vector & preserves existing apps!
+            rc, jv = env.run_json(OMK_SH, "add", "app.baly.passenger", "--with-vector")
+            self.assertEqual(rc, 0, jv)
+            self.assertTrue(jv["vector_synced"])
+            self.assertTrue(jv["in_vector_scope"])
             self.assertEqual((env.vector_state / "enabled").read_text().strip(), "enabled")
             scope_items = (env.vector_state / "scope.txt").read_text().splitlines()
             self.assertIn("com.existing.other", scope_items)
@@ -530,13 +541,15 @@ class TestKeyVaultEngine(unittest.TestCase):
             self.assertEqual(st["omk_version"], "v1.3.0")
             self.assertTrue(st["vector_module_enabled"])
 
-            # 4. Remove GMS & app.baly.passenger -> preserves com.akram.pktest and com.existing.other
+            # 4. Remove GMS & app.baly.passenger (--with-vector) -> preserves com.akram.pktest and com.existing.other
             (env.omk_state / "restart.injector").unlink()
             rc, j = env.run_json(OMK_SH, "remove", "com.google.android.gms")
             self.assertEqual(rc, 0)
-            rc, j = env.run_json(OMK_SH, "remove", "app.baly.passenger")
+            rc, j = env.run_json(OMK_SH, "remove", "app.baly.passenger", "--with-vector")
             self.assertEqual(rc, 0)
             self.assertTrue(j["was_present"])
+            self.assertTrue(j["vector_synced"])
+            self.assertFalse(j["in_vector_scope"])
             self.assertTrue(j["reloaded"])
             self.assertEqual(j["scoop"], ["com.akram.pktest"])
             self.assertTrue((env.omk_state / "restart.injector").exists())
@@ -1315,6 +1328,203 @@ class TestKeyVaultEngine(unittest.TestCase):
             write_lf(maps_dir / "maps", "7a1000-7a2000 r-xp 00000000 fe:01 123 /system/bin/keystore2\n")
             rc, st5 = env.run_json(OMK_SH, "status")
             self.assertFalse(st5["keystore2_injected"])
+
+    def test_11_decoupled_vector_cli_gms_guard_and_vault_sync_fidelity(self) -> None:
+        """v1.0.1: independent vector-add/remove/list, Vector GMS Shield, orphan detection,
+        vault-status sync, and in_vector_scope preservation on backup/restore."""
+        with tempfile.TemporaryDirectory(prefix="vdkv_vec_") as td:
+            env = MockAndroidEnv(Path(td))
+            write_lf(env.omk_dir / "config.toml", 'root_kek_seed = "SEED_101"\n')
+            write_lf(env.omk_dir / "injector.toml", 'version = 1\nscoop = ["com.omk.only", "com.omk.vec"]\n')
+            write_lf(env.vector_state / "scope.txt", "com.omk.vec\ncom.orphan.app\n")
+            write_lf(
+                env.pkgs_file,
+                "com.akram.portablekeystore 10355 0 /data/user/0/com.akram.portablekeystore\n"
+                "com.omk.only 10501 0 /data/user/0/com.omk.only\n"
+                "com.omk.vec 10502 0 /data/user/0/com.omk.vec\n"
+                "com.toters.customer 10503 0 /data/user/0/com.toters.customer\n",
+            )
+
+            # 1. vector-add blocks protected GMS packages
+            for gpkg in ("com.google.android.gms", "com.google.android.gsf", "com.android.vending"):
+                rc, j = env.run_json(OMK_SH, "vector-add", gpkg)
+                self.assertEqual(rc, 2)
+                self.assertFalse(j["ok"])
+                self.assertTrue(j["blocked"])
+                self.assertEqual(j["error"], "protected_gms_package")
+
+            # 2. vector-list reports orphan_vector_scope accurately
+            rc, vl = env.run_json(OMK_SH, "vector-list")
+            self.assertEqual(rc, 0, vl)
+            self.assertTrue(vl["ok"])
+            self.assertTrue(vl["vector_gms_safe"])
+            self.assertIn("com.omk.vec", vl["vector_scope"])
+            self.assertEqual(vl["orphan_vector_scope"], ["com.orphan.app"])
+
+            # 3. Independent vector-add & vector-remove do NOT touch injector.toml
+            rc, va = env.run_json(OMK_SH, "vector-add", "com.toters.customer")
+            self.assertEqual(rc, 0, va)
+            self.assertTrue(va["in_vector_scope"])
+            self.assertIn("com.toters.customer", va["vector_scope"])
+            parsed = tomllib.loads((env.omk_dir / "injector.toml").read_text(encoding="utf-8"))
+            self.assertNotIn("com.toters.customer", parsed["scoop"])
+
+            rc, vr = env.run_json(OMK_SH, "vector-remove", "com.toters.customer")
+            self.assertEqual(rc, 0, vr)
+            self.assertFalse(vr["in_vector_scope"])
+            self.assertNotIn("com.toters.customer", vr["vector_scope"])
+            self.assertIn("com.omk.vec", vr["vector_scope"])
+
+            # 4. Removing from OMK does NOT force-remove Vector by default
+            rc, rm = env.run_json(OMK_SH, "remove", "com.omk.vec", "--no-reload")
+            self.assertEqual(rc, 0, rm)
+            self.assertFalse(rm["vector_synced"])
+            self.assertTrue(rm["in_vector_scope"])
+            # Re-add com.omk.vec to OMK for vault test
+            env.run_json(OMK_SH, "add", "com.omk.vec", "--no-reload")
+            env.run_json(OMK_SH, "vector-remove", "com.orphan.app")
+
+            # 5. vault-status transitions: missing_vault -> synced -> out_of_sync
+            rc, vs0 = env.run_json(KV_SH, "vault-status", to_posix(env.backup_root))
+            self.assertEqual(rc, 0, vs0)
+            self.assertEqual(vs0["status"], "missing_vault")
+            self.assertFalse(vs0["in_sync"])
+
+            # Seed OMK DB with 1 key for com.omk.only (Vector OFF) and 1 for com.omk.vec (Vector ON)
+            c = sqlite3.connect(str(env.omk_db))
+            c.executescript(OMK_SCHEMA_SQL)
+            c.execute("INSERT INTO keyentry VALUES (1, 0, 0, 1017, ?, 1, ?)", (b"boot_level_key", b"\x01" * 16))
+            c.execute("INSERT INTO blobentry VALUES (1, 1, 1, ?, 1)", (b"BOOT_BLOB",))
+            c.execute("INSERT INTO keyentry VALUES (10, 0, 0, 10501, ?, 1, ?)", (b"omk_only_key", b"\x02" * 16))
+            c.execute("INSERT INTO blobentry VALUES (2, 1, 10, ?, 1)", (b"ONLY_BLOB",))
+            c.execute("INSERT INTO keyentry VALUES (20, 0, 0, 10502, ?, 1, ?)", (b"omk_vec_key", b"\x03" * 16))
+            c.execute("INSERT INTO blobentry VALUES (3, 1, 20, ?, 1)", (b"VEC_BLOB",))
+            c.commit()
+            c.close()
+
+            snap_only = env.backup_root / "com.omk.only" / "s1"
+            snap_vec = env.backup_root / "com.omk.vec" / "s1"
+            rc1, b1 = env.run_json(KV_SH, "backup-keystore", "com.omk.only", to_posix(snap_only), to_posix(env.backup_root))
+            rc2, b2 = env.run_json(KV_SH, "backup-keystore", "com.omk.vec", to_posix(snap_vec), to_posix(env.backup_root))
+            self.assertEqual((rc1, rc2), (0, 0))
+            self.assertFalse(b1["in_vector_scope"])
+            self.assertTrue(b2["in_vector_scope"])
+
+            rc, vs1 = env.run_json(KV_SH, "vault-status", to_posix(env.backup_root))
+            self.assertEqual(rc, 0, vs1)
+            self.assertEqual(vs1["status"], "synced")
+            self.assertTrue(vs1["in_sync"])
+            self.assertTrue(vs1["has_vector_scope"])
+            self.assertEqual(vs1["vector_scope_count"], 1)
+
+            # Mutate live config.toml -> vault-status reports out_of_sync!
+            write_lf(env.omk_dir / "config.toml", 'root_kek_seed = "DIFFERENT_SEED"\n')
+            rc, vs2 = env.run_json(KV_SH, "vault-status", to_posix(env.backup_root))
+            self.assertEqual(rc, 0, vs2)
+            self.assertEqual(vs2["status"], "out_of_sync")
+            self.assertFalse(vs2["in_sync"])
+
+            # Clear Vector scope & restore com.omk.only and com.omk.vec -> ONLY com.omk.vec enters Vector!
+            write_lf(env.vector_state / "scope.txt", "")
+            rc, r1 = env.run_json(KV_SH, "restore-keystore", "com.omk.only", to_posix(snap_only), to_posix(env.backup_root))
+            self.assertEqual(rc, 0, r1)
+            scope_after_only = [s for s in (env.vector_state / "scope.txt").read_text().splitlines() if s]
+            self.assertNotIn("com.omk.only", scope_after_only)
+
+            rc, r2 = env.run_json(KV_SH, "restore-keystore", "com.omk.vec", to_posix(snap_vec), to_posix(env.backup_root))
+            self.assertEqual(rc, 0, r2)
+            scope_after_vec = [s for s in (env.vector_state / "scope.txt").read_text().splitlines() if s]
+            self.assertNotIn("com.omk.only", scope_after_vec)
+            self.assertIn("com.omk.vec", scope_after_vec)
+
+    def test_12_smart_hw_diagnostics_strongbox_and_shadowed_aliases(self) -> None:
+        """v1.0.1: shadowed legacy TEE aliases do not cause false needs_regen;
+        StrongBox (security_level=2) sets vector_recommended=True & needs_regen."""
+        with tempfile.TemporaryDirectory(prefix="vdkv_diag_") as td:
+            env = MockAndroidEnv(Path(td))
+            write_lf(
+                env.omk_dir / "injector.toml",
+                'version = 1\nscoop = ["app.shadowed.ok", "app.strongbox.need", "app.partial.tee"]\n',
+            )
+            write_lf(env.vector_state / "scope.txt", "")
+            write_lf(
+                env.pkgs_file,
+                "app.shadowed.ok 10601 0 /data/user/0/app.shadowed.ok\n"
+                "app.strongbox.need 10602 0 /data/user/0/app.strongbox.need\n"
+                "app.partial.tee 10603 0 /data/user/0/app.partial.tee\n",
+            )
+
+            # Seed OMK DB
+            c = sqlite3.connect(str(env.omk_db))
+            c.executescript(OMK_SCHEMA_SQL)
+            c.execute("INSERT INTO keyentry VALUES (101, 0, 0, 10601, ?, 1, ?)", (b"key_a", b"\x11" * 16))
+            c.execute("INSERT INTO blobentry VALUES (1, 1, 101, ?, 1)", (b"\xaa",))
+            c.execute("INSERT INTO keyparameter VALUES (101, 268435458, 3, 1)")
+            c.execute("INSERT INTO keyparameter VALUES (101, 805306371, 256, 1)")
+            c.execute("INSERT INTO keyentry VALUES (102, 0, 0, 10603, ?, 1, ?)", (b"migrated_key", b"\x11" * 16))
+            c.execute("INSERT INTO blobentry VALUES (2, 1, 102, ?, 1)", (b"\xbb",))
+            c.commit()
+            c.close()
+
+            # Seed Android 17 Hardware persistent.sqlite WITH keyparameter(security_level)
+            s = sqlite3.connect(str(env.sys_ks_db))
+            s.executescript(OMK_SCHEMA_SQL)
+            # 1. app.shadowed.ok: legacy TEE key with SAME alias "key_a" -> shadowed by OMK!
+            s.execute("INSERT INTO keyentry VALUES (201, 0, 0, 10601, ?, 1, ?)", (b"key_a", b"\x01" * 16))
+            s.execute("INSERT INTO keyparameter VALUES (201, 268435458, 3, 1)")    # EC, TEE (1)
+            s.execute("INSERT INTO keyparameter VALUES (201, 805306371, 256, 1)")
+            # 2. app.strongbox.need: StrongBox key (security_level=2)!
+            s.execute("INSERT INTO keyentry VALUES (202, 0, 0, 10602, ?, 1, ?)", (b"sb_bank_key", b"\x02" * 16))
+            s.execute("INSERT INTO keyparameter VALUES (202, 268435458, 3, 2)")    # EC, STRONGBOX (2)
+            s.execute("INSERT INTO keyparameter VALUES (202, 805306371, 256, 2)")
+            # 3. app.partial.tee: unshadowed TEE key ("old_tee_key" NOT in OMK)
+            s.execute("INSERT INTO keyentry VALUES (203, 0, 0, 10603, ?, 1, ?)", (b"old_tee_key", b"\x01" * 16))
+            s.execute("INSERT INTO keyparameter VALUES (203, 268435458, 32, 1)")   # AES, TEE (1)
+            s.execute("INSERT INTO keyparameter VALUES (203, 805306371, 256, 1)")
+            s.commit()
+            s.close()
+
+            # Case 1: Shadowed legacy TEE alias -> ready, vector_recommended=False!
+            rc, j1 = env.run_json(OMK_SH, "inspect", "app.shadowed.ok")
+            self.assertEqual(rc, 0, j1)
+            self.assertEqual(j1["readiness"], "ready")
+            self.assertEqual(j1["hw_key_count"], 1)
+            self.assertEqual(j1["hw_shadowed_count"], 1)
+            self.assertEqual(j1["hw_active_count"], 0)
+            self.assertEqual(j1["hw_strongbox_count"], 0)
+            self.assertFalse(j1["vector_recommended"])
+            self.assertEqual(len(j1["hw_keys"]), 1)
+            self.assertTrue(j1["hw_keys"][0]["shadowed_by_omk"])
+            self.assertFalse(j1["hw_keys"][0]["is_strongbox"])
+
+            # Case 2: StrongBox key -> needs_regen, vector_recommended=True!
+            rc, j2 = env.run_json(OMK_SH, "inspect", "app.strongbox.need")
+            self.assertEqual(rc, 0, j2)
+            self.assertEqual(j2["readiness"], "needs_regen")
+            self.assertEqual(j2["hw_strongbox_count"], 1)
+            self.assertEqual(j2["hw_active_count"], 1)
+            self.assertTrue(j2["vector_recommended"])
+            self.assertTrue(j2["hw_keys"][0]["is_strongbox"])
+            self.assertEqual(j2["hw_keys"][0]["security_level"], "STRONGBOX")
+
+            # Case 3: Unshadowed TEE key -> needs_regen, vector_recommended=False!
+            rc, j3 = env.run_json(OMK_SH, "inspect", "app.partial.tee")
+            self.assertEqual(rc, 0, j3)
+            self.assertEqual(j3["readiness"], "needs_regen")
+            self.assertEqual(j3["hw_active_count"], 1)
+            self.assertEqual(j3["hw_shadowed_count"], 0)
+            self.assertFalse(j3["vector_recommended"])
+
+            # Verify batch-status matches inspect logic
+            rc, bj = env.run_json(OMK_SH, "batch-status")
+            self.assertEqual(rc, 0, bj)
+            self.assertEqual(bj["apps"]["app.shadowed.ok"]["readiness"], "ready")
+            self.assertEqual(bj["apps"]["app.shadowed.ok"]["hw_shadowed"], 1)
+            self.assertEqual(bj["apps"]["app.shadowed.ok"]["hw_active"], 0)
+            self.assertEqual(bj["apps"]["app.strongbox.need"]["readiness"], "needs_regen")
+            self.assertTrue(bj["apps"]["app.strongbox.need"]["vector_recommended"])
+            self.assertEqual(bj["apps"]["app.partial.tee"]["readiness"], "needs_regen")
+            self.assertFalse(bj["apps"]["app.partial.tee"]["vector_recommended"])
 
 
 if __name__ == "__main__":

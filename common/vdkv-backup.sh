@@ -1634,6 +1634,342 @@ delete_snapshot() {
   return 0
 }
 
+# --- SQLite helper for snapshot verification ----------------------------------
+_vdkv_backup_sqlite3() {
+  if [ -n "${VDKV_SQLITE3:-}" ] && [ -x "$VDKV_SQLITE3" ]; then
+    "$VDKV_SQLITE3" "$@"
+    return $?
+  fi
+  if vdkv_is_arm64 && [ -x "$VDKV_BIN_DIR/sqlite3" ]; then
+    LD_LIBRARY_PATH="$VDKV_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$VDKV_BIN_DIR/sqlite3" "$@"
+    return $?
+  fi
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$@"
+    return $?
+  fi
+  return 127
+}
+
+# --- verify_snapshot [<root>] <pkg> <snap_id> ---------------------------------
+# Cryptographically verifies manifest SHA-256 checksums (or Neo Backup archive
+# headers + TarSlip safety), Keystore SQLite integrity, and OMK vault seed match.
+verify_snapshot() {
+  _req_root="${1:-}"
+  _pkg="${2:-}"
+  _snap_id="${3:-}"
+
+  if [ "$#" -eq 2 ]; then
+    _pkg="$1"
+    _snap_id="$2"
+    _req_root=$(storage_get_backup_root)
+  fi
+
+  _lroot=$(storage_sanitize_path "$_req_root") || {
+    vdkv_json_error "invalid_path" "Invalid or unsafe backup root path"
+    return 1
+  }
+  if ! vdkv_validate_pkg "$_pkg"; then
+    vdkv_json_error "invalid_package" "Invalid Android package name"
+    return 1
+  fi
+  if ! vdkv_validate_snap_id "$_snap_id"; then
+    vdkv_json_error "invalid_snapshot_id" "Invalid or unsafe snapshot ID"
+    return 1
+  fi
+
+  _proot=$(storage_to_phys_path "$_lroot")
+  _pkg_dir="$_proot/$_pkg"
+  _snap_dir="$_pkg_dir/$_snap_id"
+
+  if [ ! -d "$_proot" ]; then
+    vdkv_json_error "root_not_found" "Backup root does not exist"
+    return 1
+  fi
+  if [ -L "$_pkg_dir" ] || [ -L "$_snap_dir" ]; then
+    vdkv_json_error "symlink_rejected" "Refusing to verify symlinked snapshot path"
+    return 1
+  fi
+  if [ ! -d "$_snap_dir" ]; then
+    vdkv_json_error "snapshot_not_found" "Snapshot directory does not exist"
+    return 1
+  fi
+
+  _canon_root=$(CDPATH= cd -P -- "$_proot" 2>/dev/null && pwd) || {
+    vdkv_json_error "invalid_path" "Unable to resolve canonical backup root"
+    return 1
+  }
+  _canon_snap=$(CDPATH= cd -P -- "$_snap_dir" 2>/dev/null && pwd) || {
+    vdkv_json_error "invalid_path" "Unable to resolve canonical snapshot path"
+    return 1
+  }
+  case "$_canon_snap" in
+    "$_canon_root/$_pkg/$_snap_id") ;;
+    *)
+      vdkv_json_error "path_escape_rejected" "Resolved snapshot escapes backup root"
+      return 1
+      ;;
+  esac
+
+  _fmt="neobackup"
+  [ -f "$_snap_dir/manifest.json" ] && _fmt="vdkv"
+
+  _files_checked=0
+  _failed_list=""
+  _valid="true"
+
+  _vtd=$(vdkv_mktemp_dir "vdkv_vsnap") || {
+    vdkv_json_error "tmp_failed" "Unable to create temp directory"
+    return 1
+  }
+
+  if [ "$_fmt" = "vdkv" ]; then
+    # Verify every file listed in manifest.json
+    awk '
+      { buf = buf $0 "\n" }
+      END {
+        rest = buf
+        if (!match(rest, /"files"[ \t\r\n]*:[ \t\r\n]*\[/)) exit 0
+        rest = substr(rest, RSTART + RLENGTH)
+        while (match(rest, /\{[^}]*\}/)) {
+          obj = substr(rest, RSTART, RLENGTH)
+          rest = substr(rest, RSTART + RLENGTH)
+          p = ""; h = ""
+          if (match(obj, /"path"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/)) {
+            p = substr(obj, RSTART, RLENGTH)
+            sub(/^[^:]*:[ \t\r\n]*"/, "", p); sub(/"$/, "", p)
+          }
+          if (match(obj, /"sha256"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/)) {
+            h = substr(obj, RSTART, RLENGTH)
+            sub(/^[^:]*:[ \t\r\n]*"/, "", h); sub(/"$/, "", h)
+          }
+          if (p != "" && h != "") print p "\t" tolower(h)
+        }
+      }
+    ' "$_snap_dir/manifest.json" > "$_vtd/pairs.tsv"
+
+    while IFS='	' read -r _vp _vh; do
+      [ -n "$_vp" ] || continue
+      _files_checked=$((_files_checked + 1))
+      case "$_vp" in
+        /*|*..*|*\\*)
+          _valid="false"
+          _failed_list="${_failed_list}${_failed_list:+
+}${_vp}:unsafe_path"
+          continue
+          ;;
+      esac
+      if [ ! -f "$_snap_dir/$_vp" ]; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_vp}:missing"
+        continue
+      fi
+      _got=$(vdkv_sha256_file "$_snap_dir/$_vp" 2>/dev/null || echo "")
+      if [ "$_got" != "$_vh" ]; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_vp}:sha256_mismatch"
+      fi
+    done < "$_vtd/pairs.tsv"
+  else
+    # Neo Backup snapshot: validate archive streams + TarSlip traversal safety
+    for _arch in "$_snap_dir"/*.tar.zst "$_snap_dir"/*.tar.gz "$_snap_dir"/*.tar; do
+      [ -f "$_arch" ] || continue
+      _aname="${_arch##*/}"
+      _files_checked=$((_files_checked + 1))
+      _lst=$(_vdkv_cat_archive_tar "$_arch" 2>/dev/null | vdkv_tar -tf - 2>/dev/null)
+      if [ $? -ne 0 ]; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_aname}:corrupt_archive"
+        continue
+      fi
+      if printf '%s\n' "$_lst" | awk '
+        {
+          p = $0; gsub(/\r/, "", p)
+          if (p ~ /^\// || p == ".." || p ~ /^\.\.\// || p ~ /\/\.\.\// || p ~ /\/\.\.$/) {
+            bad = 1; exit
+          }
+        }
+        END { exit bad ? 0 : 1 }
+      '; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_aname}:unsafe_path"
+      fi
+    done
+    for _apkf in "$_snap_dir"/*.apk; do
+      [ -f "$_apkf" ] || continue
+      _files_checked=$((_files_checked + 1))
+      if [ ! -s "$_apkf" ]; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_apkf##*/}:empty_apk"
+      fi
+    done
+  fi
+
+  # Reject empty directories with zero verifiable backup files
+  if [ "$_files_checked" -eq 0 ]; then
+    _valid="false"
+    _failed_list="${_failed_list}${_failed_list:+
+}snapshot:no_verifiable_files"
+  fi
+
+  # Keystore SQLite integrity + OMK Master Vault seed match
+  _ks_integrity="na"
+  _vault_match="na"
+  if [ -f "$_snap_dir/keystore_rows.sqlite" ]; then
+    _sq_out=$(_vdkv_backup_sqlite3 "$_snap_dir/keystore_rows.sqlite" "PRAGMA integrity_check;" 2>&1)
+    _sq_rc=$?
+    _sq_last=$(printf '%s\n' "$_sq_out" | tr -d '\r' | tail -n 1)
+    if [ "$_sq_rc" -eq 0 ] && [ "$_sq_last" = "ok" ]; then
+      _ks_integrity="ok"
+    elif [ "$_sq_rc" -eq 127 ]; then
+      _ks_integrity="unavailable"
+    else
+      _ks_integrity="corrupt"
+      _valid="false"
+      _failed_list="${_failed_list}${_failed_list:+
+}keystore_rows.sqlite:sqlite_corrupt"
+    fi
+
+    if [ -r "$_snap_dir/omk_meta.json" ]; then
+      _snap_seed=$(awk '
+        /"config_sha256"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/ {
+          if (match($0, /"config_sha256"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/)) {
+            s = substr($0, RSTART, RLENGTH)
+            sub(/^[^:]*:[ \t\r\n]*"/, "", s); sub(/"$/, "", s)
+            print tolower(s); exit
+          }
+        }
+      ' "$_snap_dir/omk_meta.json" 2>/dev/null)
+      if [ -n "$_snap_seed" ]; then
+        _v_cfg="$_proot/_omk_vault/config.toml"
+        _v_meta="$_proot/_omk_vault/vault_meta.json"
+        if [ -f "$_v_cfg" ]; then
+          _v_seed=$(vdkv_sha256_file "$_v_cfg" 2>/dev/null || echo "")
+          if [ "$_v_seed" = "$_snap_seed" ]; then
+            _vault_match="match"
+          else
+            _vault_match="mismatch"
+            _valid="false"
+          fi
+        elif [ -f "$_v_meta" ]; then
+          _v_seed=$(awk '
+            /"config_sha256"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/ {
+              if (match($0, /"config_sha256"[ \t\r\n]*:[ \t\r\n]*"[^"]*"/)) {
+                s = substr($0, RSTART, RLENGTH)
+                sub(/^[^:]*:[ \t\r\n]*"/, "", s); sub(/"$/, "", s)
+                print tolower(s); exit
+              }
+            }
+          ' "$_v_meta" 2>/dev/null)
+          if [ -n "$_v_seed" ] && [ "$_v_seed" = "$_snap_seed" ]; then
+            _vault_match="match"
+          else
+            _vault_match="mismatch"
+            _valid="false"
+          fi
+        else
+          _vault_match="vault_missing"
+          _valid="false"
+        fi
+      fi
+    fi
+  fi
+
+  rm -rf "$_vtd"
+
+  _failed_json=$(printf '%s\n' "$_failed_list" | awk '
+    function jesc(s) { gsub(/\\/,"\\\\",s); gsub(/"/,"\\\"",s); gsub(/\r/,"",s); return s }
+    BEGIN { printf "["; first = 1 }
+    NF > 0 {
+      if (!first) printf ","
+      printf "\"%s\"", jesc($0)
+      first = 0
+    }
+    END { printf "]" }
+  ')
+
+  if [ "$_valid" = "true" ]; then
+    _msg_en="Verified ${_files_checked} file(s) successfully. Snapshot integrity is intact."
+    _msg_ar="تم التحقق من ${_files_checked} ملف/ملفات بنجاح. سلامة النسخة الاحتياطية مؤكدة."
+  elif [ "$_vault_match" = "mismatch" ]; then
+    _msg_en="Warning: Snapshot Keystore seed does not match _omk_vault/config.toml in this folder!"
+    _msg_ar="تحذير: بذرة Keystore في هذه النسخة لا تطابق ملف _omk_vault/config.toml في هذا المجلد!"
+  elif [ "$_vault_match" = "vault_missing" ]; then
+    _msg_en="Warning: Snapshot contains Keystore keys, but _omk_vault is missing from this folder. Back up Master OMK Vault before formatting."
+    _msg_ar="تحذير: النسخة تحتوي على مفاتيح Keystore، لكن مجلد _omk_vault مفقود من هذا المسار. انسخ خزينة OMK الرئيسية قبل الفرمتة."
+  else
+    _msg_en="Integrity verification failed! One or more snapshot files are missing or corrupted."
+    _msg_ar="فشل التحقق من السلامة! يوجد ملف واحد أو أكثر مفقود أو تالف داخل النسخة."
+  fi
+
+  printf '{"ok":true,"valid":%s,"package":"%s","snapshot_id":"%s","format":"%s","files_checked":%d,"failed_files":%s,"keystore_integrity":"%s","vault_seed_match":"%s","message_en":"%s","message_ar":"%s"}\n' \
+    "$_valid" "$(vdkv_json_escape "$_pkg")" "$(vdkv_json_escape "$_snap_id")" \
+    "$_fmt" "$_files_checked" "$_failed_json" "$_ks_integrity" "$_vault_match" \
+    "$(vdkv_json_escape "$_msg_en")" "$(vdkv_json_escape "$_msg_ar")"
+  return 0
+}
+
+# --- clear_app_data <pkg> -----------------------------------------------------
+# Safe user-app-only data reset to regenerate hardware-bound keys into OMK.
+# Strictly blocks GMS, system packages (uid < 10000), and root/Vector managers.
+clear_app_data() {
+  _pkg="${1:-}"
+  if ! vdkv_validate_pkg "$_pkg"; then
+    printf '{"ok":false,"error":"invalid_package","package":"%s","message_en":"Invalid Android package name.","message_ar":"اسم حزمة أندرويد غير صالح."}\n' \
+      "$(vdkv_json_escape "$_pkg")"
+    return 1
+  fi
+
+  case "$_pkg" in
+    android|com.android.systemui|com.android.settings|com.google.android.gms|com.google.android.gsf|com.android.vending|com.akram.portablekeystore|me.weishu.kernelsu|com.rifsxd.ksunext|com.topjohnwu.magisk|me.bmax.apatch)
+      printf '{"ok":false,"blocked":true,"error":"protected_package","package":"%s","message_en":"Blocked: refusing to clear data for protected system/GMS/root package %s.","message_ar":"محظور للحماية: لا يمكن مسح بيانات حزمة النظام/GMS/الروت المحمية %s."}\n' \
+        "$_pkg" "$_pkg" "$_pkg"
+      return 2
+      ;;
+  esac
+
+  _uid=$(vdkv_resolve_pkg_uid "$_pkg" 2>/dev/null || echo "")
+  if ! vdkv_validate_uint "$_uid"; then
+    printf '{"ok":false,"error":"package_not_installed","package":"%s","message_en":"Package %s is not installed.","message_ar":"التطبيق %s غير مثبت."}\n' \
+      "$_pkg" "$_pkg" "$_pkg"
+    return 1
+  fi
+  if [ "$_uid" -lt 10000 ] 2>/dev/null; then
+    printf '{"ok":false,"blocked":true,"error":"system_uid_blocked","package":"%s","uid":%s,"message_en":"Blocked: refusing to clear data for system UID package %s.","message_ar":"محظور للحماية: لا يمكن مسح بيانات تطبيق نظام %s."}\n' \
+      "$_pkg" "$_uid" "$_pkg" "$_pkg"
+    return 2
+  fi
+
+  _user_list=$(vdkv_pm list packages -3 2>/dev/null || true)
+  if [ -n "$_user_list" ]; then
+    if ! printf '%s\n' "$_user_list" | awk -v p="$_pkg" '
+      { gsub(/\r/, ""); sub(/^package:/, ""); sub(/[ \t].*$/, ""); if ($0 == p) { f=1; exit } }
+      END { exit f ? 0 : 1 }
+    '; then
+      printf '{"ok":false,"blocked":true,"error":"system_package_blocked","package":"%s","message_en":"Blocked: only third-party user apps can be cleared from VD-KeyVault.","message_ar":"محظور للحماية: مسح البيانات متاح فقط لتطبيقات المستخدم المثبتة."}\n' \
+        "$_pkg"
+      return 2
+    fi
+  fi
+
+  _cout=$(vdkv_pm clear "$_pkg" 2>&1)
+  _crc=$?
+  if [ "$_crc" -ne 0 ]; then
+    printf '{"ok":false,"error":"pm_clear_failed","package":"%s","detail":"%s","message_en":"Failed to clear data for %s.","message_ar":"تعذّر مسح بيانات التطبيق %s."}\n' \
+      "$_pkg" "$(vdkv_json_escape "$_cout")" "$_pkg" "$_pkg"
+    return 1
+  fi
+
+  printf '{"ok":true,"package":"%s","uid":%s,"cleared":true,"message_en":"Cleared data for %s. Re-open the app and log in once, then re-inspect.","message_ar":"تم مسح بيانات %s. افتح التطبيق وسجّل الدخول مرة واحدة ثم أعد الفحص."}\n' \
+    "$_pkg" "$_uid" "$_pkg" "$_pkg"
+  return 0
+}
+
 # --- CLI Entrypoint -----------------------------------------------------------
 vdkv_backup_main() {
   _cmd="${1:-}"
@@ -1643,8 +1979,10 @@ vdkv_backup_main() {
     backup-app|backup_app|backup)       backup_app "$@" ;;
     restore-app|restore_app|restore)    restore_app "$@" ;;
     delete-snapshot|delete_snapshot)    delete_snapshot "$@" ;;
+    verify-snapshot|verify_snapshot)    verify_snapshot "$@" ;;
+    clear-app-data|clear_app_data)      clear_app_data "$@" ;;
     *)
-      vdkv_json_error "unknown_command" "Usage: vdkv-backup.sh <list-apps|backup-app|restore-app|delete-snapshot> [args]"
+      vdkv_json_error "unknown_command" "Usage: vdkv-backup.sh <list-apps|backup-app|restore-app|delete-snapshot|verify-snapshot|clear-app-data> [args]"
       return 1
       ;;
   esac

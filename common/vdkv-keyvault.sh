@@ -240,6 +240,16 @@ kv_backup_vault() {
     rm -rf "$_td"
   fi
 
+  _vec_lines=""
+  if [ -x "$VDKV_VECTOR_CLI" ]; then
+    _vec_lines=$(omk_vector_list_scope)
+    printf '%s\n' "$_vec_lines" | awk 'NF > 0 { print }' > "$_vault/vector_scope.txt.tmp" && \
+      mv -f "$_vault/vector_scope.txt.tmp" "$_vault/vector_scope.txt"
+    _files="${_files}${_files:+
+}vector_scope.txt"
+  fi
+  _vec_json=$(printf '%s\n' "$_vec_lines" | vdkv_json_string_array_from_lines)
+
   _files_json=$(printf '%s\n' "$_files" | vdkv_json_string_array_from_lines)
   _now=$(kv_utc_now)
   cat > "$_vault/vault_meta.json.tmp" <<EOF
@@ -247,13 +257,79 @@ kv_backup_vault() {
   "created_utc": "$_now",
   "config_sha256": "$(vdkv_json_escape "$_cfg_hash")",
   "system_key_count": $_sys_key_cnt,
+  "vector_scope": $_vec_json,
   "files": $_files_json
 }
 EOF
   mv -f "$_vault/vault_meta.json.tmp" "$_vault/vault_meta.json"
 
-  printf '{"ok":true,"vault_dir":"%s","config_sha256":"%s","system_key_count":%s,"files":%s}\n' \
-    "$(vdkv_json_escape "$_vault")" "$(vdkv_json_escape "$_cfg_hash")" "$_sys_key_cnt" "$_files_json"
+  printf '{"ok":true,"vault_dir":"%s","config_sha256":"%s","system_key_count":%s,"vector_scope":%s,"files":%s}\n' \
+    "$(vdkv_json_escape "$_vault")" "$(vdkv_json_escape "$_cfg_hash")" "$_sys_key_cnt" "$_vec_json" "$_files_json"
+  return 0
+}
+
+kv_vault_status() {
+  _root="${1:-}"
+  if ! kv_validate_safe_path "$_root"; then
+    printf '{"ok":false,"error":"invalid_backup_root"}\n'
+    return 1
+  fi
+
+  _vault="${_root}/_omk_vault"
+  _omk_inst="false"
+  if [ -f "$VDKV_OMK_DIR/config.toml" ] || [ -d "$VDKV_OMK_MOD_DIR" ]; then
+    _omk_inst="true"
+  fi
+
+  _live_sha=""
+  if [ -f "$VDKV_OMK_DIR/config.toml" ]; then
+    _live_sha=$(vdkv_sha256 "$VDKV_OMK_DIR/config.toml" 2>/dev/null || true)
+  fi
+
+  _exists="false"
+  _vault_sha=""
+  _created=""
+  _sys_cnt=0
+  _has_sys="false"
+  _has_vec="false"
+  _vec_cnt=0
+
+  if [ -d "$_vault" ] && { [ -f "$_vault/config.toml" ] || [ -f "$_vault/vault_meta.json" ]; }; then
+    _exists="true"
+    if [ -f "$_vault/config.toml" ]; then
+      _vault_sha=$(vdkv_sha256 "$_vault/config.toml" 2>/dev/null || true)
+    fi
+    if [ -f "$_vault/vault_meta.json" ]; then
+      _created=$(kv_read_json_str "$_vault/vault_meta.json" "created_utc" 2>/dev/null || true)
+      _sc=$(kv_read_json_uint "$_vault/vault_meta.json" "system_key_count" 2>/dev/null || printf '0')
+      vdkv_validate_uint "$_sc" && _sys_cnt="$_sc"
+      [ -z "$_vault_sha" ] && _vault_sha=$(kv_read_json_str "$_vault/vault_meta.json" "config_sha256" 2>/dev/null || true)
+    fi
+    [ -f "$_vault/omk_system_keys.sqlite" ] && _has_sys="true"
+    if [ -f "$_vault/vector_scope.txt" ]; then
+      _has_vec="true"
+      _vec_cnt=$(awk 'NF > 0 { c++ } END { print c + 0 }' "$_vault/vector_scope.txt" 2>/dev/null || printf '0')
+    fi
+  fi
+
+  _in_sync="false"
+  _status="missing_vault"
+  if [ "$_omk_inst" != "true" ] && [ -z "$_live_sha" ]; then
+    _status="omk_missing"
+  elif [ "$_exists" != "true" ]; then
+    _status="missing_vault"
+  elif [ -n "$_live_sha" ] && [ -n "$_vault_sha" ] && [ "$_live_sha" = "$_vault_sha" ]; then
+    _in_sync="true"
+    _status="synced"
+  else
+    _status="out_of_sync"
+  fi
+
+  printf '{"ok":true,"vault_dir":"%s","exists":%s,"omk_installed":%s,"in_sync":%s,"status":"%s","created_utc":"%s","system_key_count":%s,"vault_config_sha256":"%s","live_config_sha256":"%s","has_system_keys":%s,"has_vector_scope":%s,"vector_scope_count":%s}\n' \
+    "$(vdkv_json_escape "$_vault")" "$_exists" "$_omk_inst" "$_in_sync" "$_status" \
+    "$(vdkv_json_escape "$_created")" "$_sys_cnt" \
+    "$(vdkv_json_escape "$_vault_sha")" "$(vdkv_json_escape "$_live_sha")" \
+    "$_has_sys" "$_has_vec" "$_vec_cnt"
   return 0
 }
 
@@ -358,9 +434,23 @@ kv_restore_vault() {
     fi
   fi
 
+  _vec_restored=""
+  if [ -f "$_vault/vector_scope.txt" ] && [ -x "$VDKV_VECTOR_CLI" ]; then
+    while IFS= read -r _vp; do
+      [ -n "$_vp" ] || continue
+      vdkv_validate_pkg "$_vp" || continue
+      omk_is_protected_pkg "$_vp" && continue
+      if omk_vector_sync_add "$_vp"; then
+        _vec_restored="${_vec_restored}${_vec_restored:+
+}${_vp}"
+      fi
+    done < "$_vault/vector_scope.txt"
+  fi
+
   _restored_json=$(printf '%s\n' "$_restored" | vdkv_json_string_array_from_lines)
-  printf '{"ok":true,"vault_dir":"%s","cross_format":%s,"needs_reboot":%s,"restored_files":%s,"post_fs_script":"%s"}\n' \
-    "$(vdkv_json_escape "$_vault")" "$_cross" "$_needs_reboot" "$_restored_json" "$(vdkv_json_escape "$VDKV_POST_FS_SCRIPT")"
+  _vec_restored_json=$(printf '%s\n' "$_vec_restored" | vdkv_json_string_array_from_lines)
+  printf '{"ok":true,"vault_dir":"%s","cross_format":%s,"needs_reboot":%s,"restored_files":%s,"vector_restored":%s,"post_fs_script":"%s"}\n' \
+    "$(vdkv_json_escape "$_vault")" "$_cross" "$_needs_reboot" "$_restored_json" "$_vec_restored_json" "$(vdkv_json_escape "$VDKV_POST_FS_SCRIPT")"
   return 0
 }
 
@@ -643,6 +733,11 @@ kv_backup_keystore() {
     if [ "$_p" = "$_pkg" ]; then _in_scoop="true"; break; fi
   done
 
+  _in_vec="false"
+  if [ -x "$VDKV_VECTOR_CLI" ] && omk_vector_has_pkg "$_pkg"; then
+    _in_vec="true"
+  fi
+
   _cfg_hash=""
   [ -f "$VDKV_OMK_DIR/config.toml" ] && _cfg_hash=$(vdkv_sha256 "$VDKV_OMK_DIR/config.toml" 2>/dev/null || true)
 
@@ -690,14 +785,15 @@ kv_backup_keystore() {
   "blob_entries": $_b_cnt,
   "super_encrypted_entries": $_s_cnt,
   "in_omk_scoop": $_in_scoop,
+  "in_vector_scope": $_in_vec,
   "config_sha256": "$(vdkv_json_escape "$_cfg_hash")",
   "created_utc": "$_now"
 }
 EOF
   mv -f "$_snap_dir/omk_meta.json.tmp" "$_snap_dir/omk_meta.json"
 
-  printf '{"ok":true,"package":"%s","old_uid":%s,"keystore_entries":%s,"blob_entries":%s,"super_encrypted_entries":%s,"in_omk_scoop":%s,"vault_updated":%s}\n' \
-    "$_pkg" "$_uid" "$_k_cnt" "$_b_cnt" "$_s_cnt" "$_in_scoop" "$_vault_updated"
+  printf '{"ok":true,"package":"%s","old_uid":%s,"keystore_entries":%s,"blob_entries":%s,"super_encrypted_entries":%s,"in_omk_scoop":%s,"in_vector_scope":%s,"vault_updated":%s}\n' \
+    "$_pkg" "$_uid" "$_k_cnt" "$_b_cnt" "$_s_cnt" "$_in_scoop" "$_in_vec" "$_vault_updated"
   return 0
 }
 
@@ -797,11 +893,14 @@ kv_restore_keystore() {
     cp -f "$_work_db" "$VDKV_STAGING_DIR/keymaster.db.tmp" && \
       mv -f "$VDKV_STAGING_DIR/keymaster.db.tmp" "$VDKV_STAGING_DIR/keymaster.db"
 
-    # Ensure restored package is in OMK scoop (if not protected GMS) and Vector scope
+    # Ensure restored non-GMS package is in OMK scoop; only restore Vector scope if snapshot recorded in_vector_scope=true.
     if ! omk_is_protected_pkg "$_pkg"; then
       omk_add "$_pkg" --no-reload >/dev/null 2>&1 || true
-    elif [ -x "$VDKV_VECTOR_CLI" ]; then
-      omk_vector_sync_add "$_pkg" >/dev/null 2>&1 || true
+      if [ -r "$_snap_dir/omk_meta.json" ] && [ -x "$VDKV_VECTOR_CLI" ]; then
+        if awk '/"in_vector_scope"[ \t]*:[ \t]*true/ { f=1; exit } END { exit f ? 0 : 1 }' "$_snap_dir/omk_meta.json" 2>/dev/null; then
+          omk_vector_sync_add "$_pkg" >/dev/null 2>&1 || true
+        fi
+      fi
     fi
 
     kv_write_post_fs_script || { rm -rf "$_td"; return 1; }
@@ -1707,6 +1806,7 @@ vdkv_keyvault_main() {
   case "$_cmd" in
     backup-vault|kv_backup_vault)        kv_backup_vault "$@" ;;
     restore-vault|kv_restore_vault)      kv_restore_vault "$@" ;;
+    vault-status|kv_vault_status)        kv_vault_status "$@" ;;
     backup-keystore|kv_backup_keystore)  kv_backup_keystore "$@" ;;
     restore-keystore|kv_restore_keystore) kv_restore_keystore "$@" ;;
     backup-accounts|kv_backup_accounts)  kv_backup_accounts "$@" ;;
@@ -1718,7 +1818,7 @@ vdkv_keyvault_main() {
     staging-status|kv_staging_status)    kv_staging_status "$@" ;;
     clear-staging|kv_clear_staging)      kv_clear_staging "$@" ;;
     *)
-      printf '{"ok":false,"error":"unknown_command","usage":"vdkv-keyvault.sh <backup-vault|restore-vault|backup-keystore|restore-keystore|backup-accounts|restore-accounts|backup-ssaid|restore-ssaid|backup-app|restore-app|staging-status|clear-staging> [args]"}\n'
+      printf '{"ok":false,"error":"unknown_command","usage":"vdkv-keyvault.sh <backup-vault|restore-vault|vault-status|backup-keystore|restore-keystore|backup-accounts|restore-accounts|backup-ssaid|restore-ssaid|backup-app|restore-app|staging-status|clear-staging> [args]"}\n'
       return 1
       ;;
   esac

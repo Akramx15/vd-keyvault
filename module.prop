@@ -1,6 +1,6 @@
 id=vd_keyvault
 name=VD-KeyVault
-version=v1.0.0
-versionCode=10000
+version=v1.0.1
+versionCode=10001
 author=Akramx15
 description=Zero-hang Android 12-17 Backup & Restore + OhMyKeymint Portable Keystore Manager for KernelSU/APatch/Magisk WebUI. Credits: VD171/VD-Backup & qwq233/OhMyKeymint.
