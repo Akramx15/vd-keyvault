@@ -1356,6 +1356,10 @@ omk_inspect() {
       _has_ske=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null)
       if [ "$_has_ske" = "1" ]; then
         _has_skp=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyparameter';" 2>/dev/null)
+        _has_skp_sl=""
+        if [ "$_has_skp" = "1" ]; then
+          _has_skp_sl=$(vdkv_sqlite3 "$_td/sys.db" "PRAGMA table_info(keyparameter);" 2>/dev/null | awk -F'|' '$2 == "security_level" { print 1; exit }')
+        fi
         _salgo_expr="-1"
         _ssize_expr="0"
         _ssb_expr="0"
@@ -1363,9 +1367,11 @@ omk_inspect() {
         if [ "$_has_skp" = "1" ]; then
           _salgo_expr="COALESCE((SELECT CAST(p.data AS INTEGER) FROM keyparameter p WHERE p.keyentryid = k.id AND p.tag = 268435458 LIMIT 1), -1)"
           _ssize_expr="COALESCE((SELECT CAST(p.data AS INTEGER) FROM keyparameter p WHERE p.keyentryid = k.id AND p.tag = 805306371 LIMIT 1), 0)"
-          # AOSP SecurityLevel: 0=SOFTWARE, 1=TRUSTED_ENVIRONMENT, 2=STRONGBOX (100=KEYSTORE-enforced tags)
-          _ssb_expr="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
-          _ssl_expr="COALESCE((SELECT MAX(p.security_level) FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level IN (0, 1, 2)), 1)"
+          if [ "$_has_skp_sl" = "1" ]; then
+            # AOSP SecurityLevel: 0=SOFTWARE, 1=TRUSTED_ENVIRONMENT, 2=STRONGBOX (100=KEYSTORE-enforced tags)
+            _ssb_expr="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
+            _ssl_expr="COALESCE((SELECT MAX(p.security_level) FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level IN (0, 1, 2)), 1)"
+          fi
         fi
 
         _hw_rows=$(vdkv_sqlite3 -separator "$VDKV_US" "$_td/sys.db" "
@@ -1621,8 +1627,12 @@ omk_batch_status() {
     _h=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null)
     if [ "$_h" = "1" ]; then
       _hkp=$(vdkv_sqlite3 "$_td/sys.db" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyparameter';" 2>/dev/null)
+      _hkp_sl=""
+      if [ "$_hkp" = "1" ]; then
+        _hkp_sl=$(vdkv_sqlite3 "$_td/sys.db" "PRAGMA table_info(keyparameter);" 2>/dev/null | awk -F'|' '$2 == "security_level" { print 1; exit }')
+      fi
       _sb_col="0"
-      [ "$_hkp" = "1" ] && _sb_col="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
+      [ "$_hkp_sl" = "1" ] && _sb_col="CASE WHEN EXISTS(SELECT 1 FROM keyparameter p WHERE p.keyentryid = k.id AND p.security_level = 2) THEN 1 ELSE 0 END"
       vdkv_sqlite3 -separator "$VDKV_US" "$_td/sys.db" "
         SELECT k.namespace,
                replace(replace(COALESCE(CAST(k.alias AS TEXT), ''), char(10), ' '), char(13), ''),

@@ -437,6 +437,7 @@ kv_restore_vault() {
   _vec_restored=""
   if [ -f "$_vault/vector_scope.txt" ] && [ -x "$VDKV_VECTOR_CLI" ]; then
     while IFS= read -r _vp; do
+      _vp=$(printf '%s' "$_vp" | tr -d '\r' | awk '{gsub(/^[ \t]+|[ \t]+$/, ""); print}')
       [ -n "$_vp" ] || continue
       vdkv_validate_pkg "$_vp" || continue
       omk_is_protected_pkg "$_vp" && continue
@@ -846,6 +847,15 @@ kv_restore_keystore() {
   fi
 
   if [ ! -f "$_ks_export" ]; then
+    # Even with 0 stored keys, restore recorded OMK scoop / Vector scope membership from omk_meta.json!
+    if [ "$_dry_run" -eq 0 ] && [ -r "$_snap_dir/omk_meta.json" ] && ! omk_is_protected_pkg "$_pkg"; then
+      if awk '/"in_omk_scoop"[ \t]*:[ \t]*true/ { f=1; exit } END { exit f ? 0 : 1 }' "$_snap_dir/omk_meta.json" 2>/dev/null; then
+        omk_add "$_pkg" >/dev/null 2>&1 || true
+      fi
+      if [ -x "$VDKV_VECTOR_CLI" ] && awk '/"in_vector_scope"[ \t]*:[ \t]*true/ { f=1; exit } END { exit f ? 0 : 1 }' "$_snap_dir/omk_meta.json" 2>/dev/null; then
+        omk_vector_sync_add "$_pkg" >/dev/null 2>&1 || true
+      fi
+    fi
     printf '{"ok":true,"package":"%s","new_uid":%s,"cross_format":%s,"keystore_merged":0,"blobs_merged":0,"needs_reboot":false,"skipped":true}\n' \
       "$_pkg" "$_new_uid" "$_cross"
     return 0

@@ -455,19 +455,27 @@ case "$_action" in
     ;;
   vault-backup|backup-vault)
     _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1
-    _root=$(ctl_resolve_backup_root "${1:-}")
-    sh "$_sc" backup-vault "$_root"
+    case "${1:-}" in
+      ""|-*) _root=$(ctl_resolve_backup_root "") ;;
+      *)     _root="$1"; shift ;;
+    esac
+    sh "$_sc" backup-vault "$_root" "$@"
     ;;
   vault-restore|restore-vault)
     _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1
-    _root=$(ctl_resolve_backup_root "${1:-}")
-    [ $# -gt 0 ] && shift
+    case "${1:-}" in
+      ""|-*) _root=$(ctl_resolve_backup_root "") ;;
+      *)     _root="$1"; shift ;;
+    esac
     sh "$_sc" restore-vault "$_root" "$@"
     ;;
   vault-status|vault_status)
     _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1
-    _root=$(ctl_resolve_backup_root "${1:-}")
-    sh "$_sc" vault-status "$_root"
+    case "${1:-}" in
+      ""|-*) _root=$(ctl_resolve_backup_root "") ;;
+      *)     _root="$1"; shift ;;
+    esac
+    sh "$_sc" vault-status "$_root" "$@"
     ;;
   staging-status|clear-staging)
     _sc=$(ctl_require_script "vdkv-keyvault.sh") || exit 1

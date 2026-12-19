@@ -1526,6 +1526,99 @@ class TestKeyVaultEngine(unittest.TestCase):
             self.assertEqual(bj["apps"]["app.partial.tee"]["readiness"], "needs_regen")
             self.assertFalse(bj["apps"]["app.partial.tee"]["vector_recommended"])
 
+            # Case 4: Same alias has BOTH a shadowed legacy TEE key AND an active StrongBox key!
+            s2 = sqlite3.connect(str(env.sys_ks_db))
+            s2.execute("INSERT INTO keyentry VALUES (204, 0, 0, 10601, ?, 1, ?)", (b"key_a", b"\x02" * 16))
+            s2.execute("INSERT INTO keyparameter VALUES (204, 268435458, 3, 2)")  # STRONGBOX (2) with SAME alias key_a!
+            s2.commit()
+            s2.close()
+            rc, j4 = env.run_json(OMK_SH, "inspect", "app.shadowed.ok")
+            self.assertEqual(rc, 0, j4)
+            self.assertEqual(j4["hw_key_count"], 2)
+            self.assertEqual(j4["hw_shadowed_count"], 1)
+            self.assertEqual(j4["hw_strongbox_count"], 1)
+            self.assertEqual(j4["hw_active_count"], 1)
+            self.assertTrue(j4["vector_recommended"])
+            self.assertEqual(j4["readiness"], "needs_regen")
+
+    def test_13_regressions_crlf_vector_zero_key_omk_meta_schema_and_ctl_flags(self) -> None:
+        """Regression tests for:
+        1) kv_restore_vault CRLF vector_scope.txt
+        2) kv_restore_keystore restoring OMK/Vector membership from omk_meta.json when keystore_entries=0
+        3) omk_inspect & omk_batch_status when keyparameter lacks security_level column
+        4) vdkv-ctl.sh vault-restore --force-seed without explicit root arg."""
+        ctl_sh = REPO_ROOT / "common" / "vdkv-ctl.sh"
+        with tempfile.TemporaryDirectory(prefix="vdkv_reg_") as td:
+            env = MockAndroidEnv(Path(td))
+            vault = env.backup_root / "_omk_vault"
+            vault.mkdir(parents=True, exist_ok=True)
+            write_lf(vault / "config.toml", 'root_kek_seed = "REG_SEED"\n')
+            write_lf(env.omk_dir / "config.toml", 'root_kek_seed = "REG_SEED"\n')
+            write_lf(env.omk_dir / "injector.toml", 'version = 1\nscoop = []\n')
+            write_lf(env.vector_state / "scope.txt", "")
+            # 1. Windows CRLF vector_scope.txt -> MUST restore both packages cleanly
+            (vault / "vector_scope.txt").write_bytes(b"app.baly.passenger\r\ncom.discord\r\n")
+            rc, rv = env.run_json(KV_SH, "restore-vault", to_posix(env.backup_root))
+            self.assertEqual(rc, 0, rv)
+            self.assertEqual(rv["vector_restored"], ["app.baly.passenger", "com.discord"])
+
+            # 2. 0-key omk_meta.json (in_omk_scoop=True, in_vector_scope=False) -> restores OMK scoop only!
+            write_lf(env.pkgs_file, "com.toters.customer 10701 0 /data/user/0/com.toters.customer\n")
+            write_lf(env.vector_state / "scope.txt", "")
+            snap0 = env.backup_root / "com.toters.customer" / "s0"
+            snap0.mkdir(parents=True, exist_ok=True)
+            write_lf(
+                snap0 / "omk_meta.json",
+                json.dumps(
+                    {
+                        "package": "com.toters.customer",
+                        "old_uid": 10699,
+                        "keystore_entries": 0,
+                        "in_omk_scoop": True,
+                        "in_vector_scope": False,
+                    }
+                ),
+            )
+            rc, r0 = env.run_json(KV_SH, "restore-keystore", "com.toters.customer", to_posix(snap0), to_posix(env.backup_root))
+            self.assertEqual(rc, 0, r0)
+            parsed_inj = tomllib.loads((env.omk_dir / "injector.toml").read_text(encoding="utf-8"))
+            self.assertIn("com.toters.customer", parsed_inj["scoop"])
+            self.assertNotIn("com.toters.customer", (env.vector_state / "scope.txt").read_text(encoding="utf-8"))
+
+            # 3. keyparameter WITHOUT security_level column -> must NOT silently swallow error!
+            s = sqlite3.connect(str(env.sys_ks_db))
+            s.execute("CREATE TABLE keyentry (id INTEGER PRIMARY KEY, domain INTEGER, namespace INTEGER, alias BLOB, state INTEGER)")
+            s.execute("CREATE TABLE keyparameter (keyentryid INTEGER, tag INTEGER, data ANY)")
+            s.execute("INSERT INTO keyentry VALUES (1, 0, 10701, ?, 1)", (b"legacy_hw",))
+            s.execute("INSERT INTO keyparameter VALUES (1, 268435458, 32)")
+            s.commit()
+            s.close()
+            rc, ji = env.run_json(OMK_SH, "inspect", "com.toters.customer")
+            self.assertEqual(rc, 0, ji)
+            self.assertEqual(ji["hw_key_count"], 1)
+            self.assertEqual(ji["readiness"], "needs_regen")
+            rc, jb = env.run_json(OMK_SH, "batch-status")
+            self.assertEqual(rc, 0, jb)
+            self.assertEqual(jb["apps"]["com.toters.customer"]["hw_keys"], 1)
+            self.assertEqual(jb["apps"]["com.toters.customer"]["readiness"], "needs_regen")
+
+            # 4. vdkv-ctl.sh vault-restore --force-seed (implicit backup_root from config)
+            cfg_root = to_posix(env.backup_root)
+            if len(cfg_root) >= 2 and cfg_root[1] == ":":
+                cfg_root = "/" + cfg_root[0].lower() + cfg_root[2:]
+            rc_cfg, cfg_res = env.run_json(ctl_sh, "config-set", "--backup-root", cfg_root)
+            self.assertEqual(rc_cfg, 0, cfg_res)
+            c = sqlite3.connect(str(vault / "omk_system_keys.sqlite"))
+            c.executescript(OMK_SCHEMA_SQL)
+            c.execute("INSERT INTO keyentry VALUES (1, 0, 0, 1017, ?, 1, ?)", (b"boot_level_key", b"\x01" * 16))
+            c.commit()
+            c.close()
+            rc, rv2 = env.run_json(ctl_sh, "vault-restore", "--force-seed")
+            self.assertEqual(rc, 0, rv2)
+            self.assertTrue(rv2["ok"])
+            self.assertTrue(rv2["needs_reboot"])
+            self.assertTrue((env.staging_dir / "keymaster.db").is_file())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

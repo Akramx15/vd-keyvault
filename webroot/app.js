@@ -541,6 +541,8 @@
     }
     if (app.hw_keys > 0) {
       badges.push('<span class="badge badge-warn">&#9888; ' + escapeHtml(t('apps.badgeHwKeys', { count: app.hw_keys })) + '</span>');
+    } else if (app.in_omk && app.readiness === 'needs_regen') {
+      badges.push('<span class="badge badge-warn">&#9888; ' + escapeHtml(t('apps.badgeNeedsAction')) + '</span>');
     }
     if (app.accounts > 0) {
       badges.push('<span class="badge badge-info">&#10003; ' + escapeHtml(t('apps.badgeAccounts', { count: app.accounts })) + '</span>');
@@ -708,6 +710,22 @@
     return 'badge-muted';
   }
 
+  function renderBackupsHeader() {
+    var scan = state.backupsScan;
+    var fmt = (scan && scan.detected_format) || 'empty';
+    var badge = $('restore-folder-badge');
+    if (badge) {
+      badge.textContent = formatLabelForType(fmt);
+      badge.className = 'badge ' + formatBadgeClass(fmt);
+    }
+    var stats = $('restore-folder-stats');
+    if (stats) {
+      stats.textContent =
+        t('folderPicker.appsDetected', { count: (scan && scan.app_count) || 0 }) +
+        ' · ' + t('restore.snapshotsCount', { count: (scan && scan.snapshot_count) || 0 });
+    }
+  }
+
   function loadBackups() {
     var listEl = $('restore-list');
     renderSkeletons(listEl, 4);
@@ -717,20 +735,21 @@
       state.backupsScan = res && res.ok ? res : { ok: true, root: state.config.backup_root, detected_format: 'empty', app_count: 0, snapshot_count: 0, apps: [] };
       state.loadedTabs.restore = true;
       state.selectedRestorePkgs.clear();
+      state.expandedPkgs.clear();
+      if (Array.isArray(state.backupsScan.apps) && state.backupsScan.apps.length <= 2) {
+        for (var i = 0; i < state.backupsScan.apps.length; i++) {
+          state.expandedPkgs.add(state.backupsScan.apps[i].package);
+        }
+      }
       state.verifyResults = Object.create(null);
 
-      var fmt = state.backupsScan.detected_format || 'empty';
-      var badge = $('restore-folder-badge');
-      badge.textContent = formatLabelForType(fmt);
-      badge.className = 'badge ' + formatBadgeClass(fmt);
-
-      var stats = $('restore-folder-stats');
-      stats.textContent =
-        t('folderPicker.appsDetected', { count: state.backupsScan.app_count || 0 }) +
-        ' · ' + t('restore.snapshotsCount', { count: state.backupsScan.snapshot_count || 0 });
-
+      renderBackupsHeader();
       renderBackupsList();
     }).catch(function (err) {
+      state.backupsScan = null;
+      state.selectedRestorePkgs.clear();
+      renderBackupsHeader();
+      updateRestoreSelectionUI();
       listEl.innerHTML =
         '<div class="empty-state"><h3>' + escapeHtml(t('restore.emptyTitle')) + '</h3>' +
         '<p>' + escapeHtml(err.message || '') + '</p></div>';
@@ -789,6 +808,8 @@
   function renderBackupsList() {
     var listEl = $('restore-list');
     var scan = state.backupsScan;
+    var scanRoot = (scan && scan.root) || state.config.backup_root;
+    renderBackupsHeader();
     updateRestoreSelectionUI();
     if (!scan || !Array.isArray(scan.apps) || scan.apps.length === 0) {
       listEl.innerHTML =
@@ -809,7 +830,7 @@
     var frag = document.createDocumentFragment();
     for (var i = 0; i < apps.length; i++) {
       var group = apps[i];
-      var expanded = state.expandedPkgs.has(group.package) || apps.length <= 2;
+      var expanded = state.expandedPkgs.has(group.package);
       var selected = state.selectedRestorePkgs.has(group.package);
       var card = document.createElement('article');
       card.className = 'backup-group-card' + (expanded ? ' is-expanded' : '') + (selected ? ' is-selected' : '');
@@ -822,7 +843,7 @@
       var snapsHtml = '';
       if (expanded) {
         var tiles = (group.snapshots || []).map(function (snap) {
-          var vKey = group.package + '::' + snap.id;
+          var vKey = scanRoot + '::' + group.package + '::' + snap.id;
           var verifying = state.verifyingKeys.has(vKey);
           var vr = state.verifyResults[vKey] || null;
           var partPills = (snap.parts || []).map(function (p) {
@@ -883,13 +904,15 @@
 
   function handleVerifySnapshot(pkg, snapId) {
     var root = (state.backupsScan && state.backupsScan.root) || state.config.backup_root;
-    var key = pkg + '::' + snapId;
+    var key = root + '::' + pkg + '::' + snapId;
     if (state.verifyingKeys.has(key)) return;
     state.verifyingKeys.add(key);
     renderBackupsList();
 
     API.verifySnapshot(root, pkg, snapId).then(function (res) {
       state.verifyingKeys.delete(key);
+      var curRoot = (state.backupsScan && state.backupsScan.root) || state.config.backup_root;
+      if (curRoot !== root) return;
       if (!res || !res.ok) {
         showToast((res && (res.message || res.error)) || t('restore.verifyFail'), 'error');
         renderBackupsList();
@@ -901,6 +924,8 @@
       renderBackupsList();
     }).catch(function (err) {
       state.verifyingKeys.delete(key);
+      var curRoot = (state.backupsScan && state.backupsScan.root) || state.config.backup_root;
+      if (curRoot !== root) return;
       showToast(err.message || t('restore.verifyFail'), 'error');
       renderBackupsList();
     });
@@ -1191,7 +1216,10 @@
     API.configSet({ backup_root: chosen }).then(function () {
       showToast(t('settings.savedToast'), 'ok');
       state.loadedTabs.restore = false;
+      state.loadedTabs.keyvault = false;
+      state.vaultStatus = null;
       if (state.activeTab === 'restore') loadBackups();
+      else if (state.activeTab === 'keyvault') loadKeyvault();
       if (state.loadedTabs.apps) loadApps(false);
     }).catch(function (err) {
       showToast(err.message || 'Failed to save folder', 'error');
@@ -1297,7 +1325,7 @@
     var shieldOk = s.gms_shield_safe !== false && s.vector_gms_safe !== false;
     var allViol = [].concat(s.gms_shield_violations || [], s.vector_gms_violations || []);
 
-    var vecDetail = 'Scope: ' + ((s.vector_scope && s.vector_scope.length) || 0) + ' ' + t('app.items');
+    var vecDetail = t('omk.vectorScopeCount', { count: (s.vector_scope && s.vector_scope.length) || 0 });
     if (orphans.length > 0) {
       vecDetail += ' · ' + t('omk.orphanVectorDetail', { count: orphans.length });
     }
@@ -1329,7 +1357,7 @@
         title: t('omk.gmsShield'),
         badgeCls: shieldOk ? 'badge-ok' : 'badge-danger',
         badgeTxt: shieldOk ? t('omk.statusSafe') : t('omk.statusWarning'),
-        detail: shieldOk ? 'GMS / GSF / Play Store isolated' : allViol.join(', ')
+        detail: shieldOk ? t('omk.gmsIsolatedDetail') : allViol.join(', ')
       }
     ];
 
@@ -1410,7 +1438,9 @@
       if (isOrphanVec) {
         statusPills += ' <span class="badge badge-warn">' + escapeHtml(t('omk.badgeOrphanVector')) + '</span>';
       } else if (inOmk && app.readiness === 'needs_regen') {
-        statusPills += ' <span class="badge badge-warn">&#9888; ' + escapeHtml(t('apps.badgeHwKeys', { count: app.hw_keys || 1 })) + '</span>';
+        statusPills += app.hw_keys > 0
+          ? ' <span class="badge badge-warn">&#9888; ' + escapeHtml(t('apps.badgeHwKeys', { count: app.hw_keys })) + '</span>'
+          : ' <span class="badge badge-warn">&#9888; ' + escapeHtml(t('apps.badgeNeedsAction')) + '</span>';
       }
 
       row.innerHTML =
@@ -1532,15 +1562,19 @@
     $('inspector-pkg-label').textContent = pkg;
     $('inspector-body').innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div>';
     $('inspector-footer').innerHTML = '<button type="button" class="btn btn-ghost" data-close-dialog="inspector-dialog">' + escapeHtml(t('app.close')) + '</button>';
-    $('inspector-dialog').showModal();
+    var dlg = $('inspector-dialog');
+    if (dlg && !dlg.open) dlg.showModal();
 
     API.omkInspect(pkg).then(function (res) {
+      if (state.inspectorPkg !== pkg) return;
       if (!res || !res.ok) {
-        $('inspector-body').innerHTML = '<div class="callout callout-danger">' + escapeHtml((res && (res.message_en || res.error)) || 'Inspection failed') + '</div>';
+        var msg = (res && (state.lang === 'ar' ? (res.message_ar || res.message_en) : (res.message_en || res.message_ar))) || (res && res.error) || 'Inspection failed';
+        $('inspector-body').innerHTML = '<div class="callout callout-danger">' + escapeHtml(msg) + '</div>';
         return;
       }
       renderInspectorModal(res);
     }).catch(function (err) {
+      if (state.inspectorPkg !== pkg) return;
       $('inspector-body').innerHTML = '<div class="callout callout-danger">' + escapeHtml(err.message || 'Inspection failed') + '</div>';
     });
   }
@@ -1625,7 +1659,7 @@
                 '<td dir="ltr"><code>' + escapeHtml(hk.alias || ('#' + hk.id)) + '</code></td>' +
                 '<td>' + escapeHtml((hk.algorithm || 'UNKNOWN') + (hk.key_size ? ' ' + hk.key_size : '')) + '</td>' +
                 '<td><span class="badge ' + (hk.is_strongbox ? 'badge-danger' : 'badge-muted') + '">' +
-                  escapeHtml(hk.is_strongbox ? t('inspector.levelStrongbox') : t('inspector.levelTee')) +
+                  escapeHtml(hk.is_strongbox ? t('inspector.levelStrongbox') : (hk.security_level === 'SOFTWARE' ? t('inspector.levelSoftware') : t('inspector.levelTee'))) +
                 '</span></td>' +
                 '<td><span class="badge ' + (hk.shadowed_by_omk ? 'badge-ok' : 'badge-warn') + '">' +
                   escapeHtml(hk.shadowed_by_omk ? t('inspector.statusShadowed') : t('inspector.statusActiveHw')) +
@@ -1724,6 +1758,7 @@
             if (r && r.ok) {
               showToast(t('inspector.clearDataDone', { pkg: data.package }), 'ok');
               openInspectorModal(data.package);
+              if (state.loadedTabs.keyvault) loadKeyvault();
               if (state.loadedTabs.apps) loadApps(false);
             } else {
               showToast((r && (state.lang === 'ar' ? r.message_ar : r.message_en)) || (r && r.error) || 'Clear failed', 'error');
@@ -1913,6 +1948,7 @@
       language: $('set-language').value || 'auto',
       theme: $('set-theme').value || 'auto'
     };
+    var prevRoot = state.config.backup_root;
     state.config = Object.assign({}, state.config, patch);
     syncActiveFolderUI();
     applyTheme(patch.theme, false);
@@ -1921,7 +1957,12 @@
     API.configSet(patch).then(function (res) {
       if (res && res.ok) {
         showToast(t('settings.savedToast'), 'ok');
-        state.loadedTabs.restore = false;
+        if (patch.backup_root !== prevRoot) {
+          state.loadedTabs.restore = false;
+          state.loadedTabs.keyvault = false;
+          state.vaultStatus = null;
+          if (state.loadedTabs.apps) loadApps(false);
+        }
       } else {
         showToast((res && (res.message || res.error)) || 'Save failed', 'error');
       }
@@ -2220,16 +2261,24 @@
     });
 
     $('btn-omk-restore-vault').addEventListener('click', function () {
+      var btn = this;
       openConfirm(t('omk.vaultRestoreTitle'), t('omk.vaultRestoreBody'), t('app.confirm'), true).then(function (ok) {
         if (!ok) return;
+        btn.disabled = true;
         API.vaultRestore(state.config.backup_root).then(function (r) {
+          btn.disabled = false;
           if (r && r.ok) {
             if (r.needs_reboot) updateRebootBanner(true);
             showToast(t('omk.vaultRestoreDone'), 'ok');
+            loadKeyvault();
+            if (state.loadedTabs.apps) loadApps(false);
           } else {
             showToast((r && (r.message || r.error)) || 'Vault restore failed', 'error');
           }
-        }).catch(function (err) { showToast(err.message, 'error'); });
+        }).catch(function (err) {
+          btn.disabled = false;
+          showToast(err.message || 'Vault restore failed', 'error');
+        });
       });
     });
 

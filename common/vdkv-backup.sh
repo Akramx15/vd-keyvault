@@ -619,6 +619,18 @@ _vdkv_cat_archive_tar() {
   esac
 }
 
+# Full compressed stream integrity test (catches CRC32/xxHash64 trailer bitrot masked by tar EOF)
+_vdkv_test_archive_stream() {
+  _ta_file="$1"
+  [ -s "$_ta_file" ] || return 1
+  case "$_ta_file" in
+    *.tar.zst) vdkv_zstd -t "$_ta_file" >/dev/null 2>&1 ;;
+    *.tar.gz|*.tgz) vdkv_gzip -t "$_ta_file" >/dev/null 2>&1 ;;
+    *.tar) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Inspect tar entries for ZipSlip/TarSlip traversal AND detect optional package prefix
 _vdkv_safe_extract_tar() {
   _se_arch="$1"
@@ -629,7 +641,17 @@ _vdkv_safe_extract_tar() {
   [ -f "$_se_arch" ] || return 1
   mkdir -p "$_se_dest" || return 1
 
-  _lst=$(_vdkv_cat_archive_tar "$_se_arch" 2>/dev/null | vdkv_tar -tf - 2>/dev/null) || return 1
+  _vdkv_test_archive_stream "$_se_arch" || return 1
+
+  _se_td=$(vdkv_mktemp_dir "vdkv_sextr") || return 1
+  _se_dec_err="$_se_td/dec_err"
+  rm -f "$_se_dec_err"
+  _lst=$({ _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -tf - 2>/dev/null)
+  _se_rc=$?
+  if [ "$_se_rc" -ne 0 ] || [ -f "$_se_dec_err" ]; then
+    rm -rf "$_se_td"
+    return 1
+  fi
 
   # Reject any entry with leading '/' or '..' path traversal component
   if printf '%s\n' "$_lst" | awk '
@@ -642,6 +664,7 @@ _vdkv_safe_extract_tar() {
     }
     END { exit bad ? 0 : 1 }
   '; then
+    rm -rf "$_se_td"
     return 2
   fi
 
@@ -660,21 +683,27 @@ _vdkv_safe_extract_tar() {
     [ "$_all_prefixed" = "1" ] && _strip_n=1
   fi
 
+  rm -f "$_se_dec_err"
   if [ "$_se_skip_lib" = "1" ]; then
     if [ "$_strip_n" -gt 0 ]; then
-      _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" --exclude=lib --exclude=./lib 2>/dev/null || \
-        _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" 2>/dev/null
+      { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" --exclude=lib --exclude=./lib 2>/dev/null || \
+        { rm -f "$_se_dec_err"; { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" 2>/dev/null; }
     else
-      _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" --exclude=lib --exclude=./lib 2>/dev/null || \
-        _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" 2>/dev/null
+      { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" --exclude=lib --exclude=./lib 2>/dev/null || \
+        { rm -f "$_se_dec_err"; { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" 2>/dev/null; }
     fi
   else
     if [ "$_strip_n" -gt 0 ]; then
-      _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" 2>/dev/null
+      { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" --strip-components="$_strip_n" 2>/dev/null
     else
-      _vdkv_cat_archive_tar "$_se_arch" | vdkv_tar -xf - -C "$_se_dest" 2>/dev/null
+      { _vdkv_cat_archive_tar "$_se_arch" 2>/dev/null || : > "$_se_dec_err"; } | vdkv_tar -xf - -C "$_se_dest" 2>/dev/null
     fi
   fi
+  _ex_rc=$?
+  _had_dec_err=0
+  [ -f "$_se_dec_err" ] && _had_dec_err=1
+  rm -rf "$_se_td"
+  [ "$_ex_rc" -eq 0 ] && [ "$_had_dec_err" -eq 0 ]
 }
 
 # --- Find latest VD-KeyVault snapshot for a package ---------------------------
@@ -1115,6 +1144,18 @@ _vdkv_verify_manifest() {
   _vm_man="$_vm_dir/manifest.json"
   [ -f "$_vm_man" ] || return 0
 
+  # Detect truncated/malformed manifest.json instead of silently returning 0
+  if ! awk '
+    { buf = buf $0 }
+    END {
+      gsub(/[ \t\r\n]+/, "", buf)
+      exit (substr(buf, 1, 1) == "{" && substr(buf, length(buf), 1) == "}") ? 0 : 1
+    }
+  ' "$_vm_man"; then
+    printf 'manifest.json\n'
+    return 1
+  fi
+
   _vm_pairs=$(awk '
     {
       buf = buf $0 "\n"
@@ -1123,6 +1164,9 @@ _vdkv_verify_manifest() {
       rest = buf
       if (!match(rest, /"files"[ \t\r\n]*:[ \t\r\n]*\[/)) exit 0
       rest = substr(rest, RSTART + RLENGTH)
+      if (match(rest, /\]/)) {
+        rest = substr(rest, 1, RSTART - 1)
+      }
       while (match(rest, /\{[^}]*\}/)) {
         obj = substr(rest, RSTART, RLENGTH)
         rest = substr(rest, RSTART + RLENGTH)
@@ -1135,7 +1179,7 @@ _vdkv_verify_manifest() {
           h = substr(obj, RSTART, RLENGTH)
           sub(/^[^:]*:[ \t\r\n]*"/, "", h); sub(/"$/, "", h)
         }
-        if (p != "" && h != "") print p "\t" tolower(h)
+        if (p != "") print p "\t" tolower(h)
       }
     }
   ' "$_vm_man")
@@ -1150,6 +1194,16 @@ _vdkv_verify_manifest() {
     case "$_vp" in
       /*|*..*|*\\*) _vm_bad="$_vp"; break ;;
     esac
+    case "$_vh" in
+      ""|*[!0123456789abcdef]*)
+        _vm_bad="$_vp"
+        break
+        ;;
+    esac
+    if [ "${#_vh}" -ne 64 ]; then
+      _vm_bad="$_vp"
+      break
+    fi
     if [ ! -f "$_vm_dir/$_vp" ]; then
       _vm_bad="$_vp"
       break
@@ -1724,13 +1778,29 @@ verify_snapshot() {
   }
 
   if [ "$_fmt" = "vdkv" ]; then
-    # Verify every file listed in manifest.json
+    # Reject truncated/malformed manifest.json immediately
+    if ! awk '
+      { buf = buf $0 }
+      END {
+        gsub(/[ \t\r\n]+/, "", buf)
+        exit (substr(buf, 1, 1) == "{" && substr(buf, length(buf), 1) == "}") ? 0 : 1
+      }
+    ' "$_snap_dir/manifest.json"; then
+      _valid="false"
+      _failed_list="${_failed_list}${_failed_list:+
+}manifest.json:corrupt_json"
+    fi
+
+    # Verify every file listed in manifest.json (including entries with missing/empty sha256!)
     awk '
       { buf = buf $0 "\n" }
       END {
         rest = buf
         if (!match(rest, /"files"[ \t\r\n]*:[ \t\r\n]*\[/)) exit 0
         rest = substr(rest, RSTART + RLENGTH)
+        if (match(rest, /\]/)) {
+          rest = substr(rest, 1, RSTART - 1)
+        }
         while (match(rest, /\{[^}]*\}/)) {
           obj = substr(rest, RSTART, RLENGTH)
           rest = substr(rest, RSTART + RLENGTH)
@@ -1743,7 +1813,7 @@ verify_snapshot() {
             h = substr(obj, RSTART, RLENGTH)
             sub(/^[^:]*:[ \t\r\n]*"/, "", h); sub(/"$/, "", h)
           }
-          if (p != "" && h != "") print p "\t" tolower(h)
+          if (p != "") print p "\t" tolower(h)
         }
       }
     ' "$_snap_dir/manifest.json" > "$_vtd/pairs.tsv"
@@ -1759,6 +1829,20 @@ verify_snapshot() {
           continue
           ;;
       esac
+      case "$_vh" in
+        ""|*[!0123456789abcdef]*)
+          _valid="false"
+          _failed_list="${_failed_list}${_failed_list:+
+}${_vp}:missing_sha256"
+          continue
+          ;;
+      esac
+      if [ "${#_vh}" -ne 64 ]; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_vp}:invalid_sha256"
+        continue
+      fi
       if [ ! -f "$_snap_dir/$_vp" ]; then
         _valid="false"
         _failed_list="${_failed_list}${_failed_list:+
@@ -1773,13 +1857,21 @@ verify_snapshot() {
       fi
     done < "$_vtd/pairs.tsv"
   else
-    # Neo Backup snapshot: validate archive streams + TarSlip traversal safety
+    # Neo Backup snapshot: full decompressor integrity test + tar listing + TarSlip traversal safety
     for _arch in "$_snap_dir"/*.tar.zst "$_snap_dir"/*.tar.gz "$_snap_dir"/*.tar; do
       [ -f "$_arch" ] || continue
       _aname="${_arch##*/}"
       _files_checked=$((_files_checked + 1))
-      _lst=$(_vdkv_cat_archive_tar "$_arch" 2>/dev/null | vdkv_tar -tf - 2>/dev/null)
-      if [ $? -ne 0 ]; then
+      if ! _vdkv_test_archive_stream "$_arch"; then
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
+}${_aname}:corrupt_archive"
+        continue
+      fi
+      _dec_err="$_vtd/dec_err"
+      rm -f "$_dec_err"
+      _lst=$({ _vdkv_cat_archive_tar "$_arch" 2>/dev/null || : > "$_dec_err"; } | vdkv_tar -tf - 2>/dev/null)
+      if [ $? -ne 0 ] || [ -f "$_dec_err" ]; then
         _valid="false"
         _failed_list="${_failed_list}${_failed_list:+
 }${_aname}:corrupt_archive"
@@ -1817,22 +1909,37 @@ verify_snapshot() {
 }snapshot:no_verifiable_files"
   fi
 
-  # Keystore SQLite integrity + OMK Master Vault seed match
+  # Keystore SQLite integrity + schema verification + OMK Master Vault seed match
   _ks_integrity="na"
   _vault_match="na"
   if [ -f "$_snap_dir/keystore_rows.sqlite" ]; then
-    _sq_out=$(_vdkv_backup_sqlite3 "$_snap_dir/keystore_rows.sqlite" "PRAGMA integrity_check;" 2>&1)
-    _sq_rc=$?
-    _sq_last=$(printf '%s\n' "$_sq_out" | tr -d '\r' | tail -n 1)
-    if [ "$_sq_rc" -eq 0 ] && [ "$_sq_last" = "ok" ]; then
-      _ks_integrity="ok"
-    elif [ "$_sq_rc" -eq 127 ]; then
-      _ks_integrity="unavailable"
-    else
+    if [ ! -s "$_snap_dir/keystore_rows.sqlite" ]; then
       _ks_integrity="corrupt"
       _valid="false"
       _failed_list="${_failed_list}${_failed_list:+
+}keystore_rows.sqlite:sqlite_empty"
+    else
+      _sq_out=$(_vdkv_backup_sqlite3 "$_snap_dir/keystore_rows.sqlite" "PRAGMA integrity_check;" 2>&1)
+      _sq_rc=$?
+      _sq_clean=$(printf '%s' "$_sq_out" | tr -d '\r' | awk 'NF > 0 { n++; last = $0 } END { if (n == 1) print last; else print "" }')
+      if [ "$_sq_rc" -eq 127 ]; then
+        _ks_integrity="unavailable"
+      elif [ "$_sq_rc" -eq 0 ] && [ "$_sq_clean" = "ok" ]; then
+        _has_ke=$(_vdkv_backup_sqlite3 "$_snap_dir/keystore_rows.sqlite" "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keyentry';" 2>/dev/null | tr -d '\r')
+        if [ "$_has_ke" = "1" ]; then
+          _ks_integrity="ok"
+        else
+          _ks_integrity="corrupt"
+          _valid="false"
+          _failed_list="${_failed_list}${_failed_list:+
+}keystore_rows.sqlite:missing_keyentry_table"
+        fi
+      else
+        _ks_integrity="corrupt"
+        _valid="false"
+        _failed_list="${_failed_list}${_failed_list:+
 }keystore_rows.sqlite:sqlite_corrupt"
+      fi
     fi
 
     if [ -r "$_snap_dir/omk_meta.json" ]; then
@@ -1945,21 +2052,31 @@ clear_app_data() {
     return 2
   fi
 
-  _user_list=$(vdkv_pm list packages -3 2>/dev/null || true)
-  if [ -n "$_user_list" ]; then
-    if ! printf '%s\n' "$_user_list" | awk -v p="$_pkg" '
-      { gsub(/\r/, ""); sub(/^package:/, ""); sub(/[ \t].*$/, ""); if ($0 == p) { f=1; exit } }
-      END { exit f ? 0 : 1 }
-    '; then
-      printf '{"ok":false,"blocked":true,"error":"system_package_blocked","package":"%s","message_en":"Blocked: only third-party user apps can be cleared from VD-KeyVault.","message_ar":"محظور للحماية: مسح البيانات متاح فقط لتطبيقات المستخدم المثبتة."}\n' \
-        "$_pkg"
-      return 2
-    fi
+  # Fail-CLOSED third-party user-app check: never proceed if pm list packages -3 fails or is empty!
+  _user_list=$(vdkv_pm list packages -3 2>/dev/null)
+  _ul_rc=$?
+  if [ "$_ul_rc" -ne 0 ] || [ -z "$_user_list" ]; then
+    printf '{"ok":false,"blocked":true,"error":"user_package_check_failed","package":"%s","message_en":"Blocked: unable to verify that %s is a third-party user app (pm list packages -3 failed).","message_ar":"محظور للحماية: تعذّر التحقق من أن %s تطبيق مستخدم خارجي (فشل pm list packages -3)."}\n' \
+      "$_pkg" "$_pkg" "$_pkg"
+    return 2
+  fi
+  if ! printf '%s\n' "$_user_list" | awk -v p="$_pkg" '
+    { gsub(/\r/, ""); sub(/^package:/, ""); sub(/[ \t].*$/, ""); if ($0 == p) { f=1; exit } }
+    END { exit f ? 0 : 1 }
+  '; then
+    printf '{"ok":false,"blocked":true,"error":"system_package_blocked","package":"%s","message_en":"Blocked: only third-party user apps can be cleared from VD-KeyVault.","message_ar":"محظور للحماية: مسح البيانات متاح فقط لتطبيقات المستخدم المثبتة."}\n' \
+      "$_pkg"
+    return 2
   fi
 
   _cout=$(vdkv_pm clear "$_pkg" 2>&1)
   _crc=$?
-  if [ "$_crc" -ne 0 ]; then
+  _clear_failed=0
+  [ "$_crc" -ne 0 ] && _clear_failed=1
+  case "$(printf '%s' "$_cout" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')" in
+    *failed*|*error*|*exception*|*securityexception*) _clear_failed=1 ;;
+  esac
+  if [ "$_clear_failed" -ne 0 ]; then
     printf '{"ok":false,"error":"pm_clear_failed","package":"%s","detail":"%s","message_en":"Failed to clear data for %s.","message_ar":"تعذّر مسح بيانات التطبيق %s."}\n' \
       "$_pkg" "$(vdkv_json_escape "$_cout")" "$_pkg" "$_pkg"
     return 1

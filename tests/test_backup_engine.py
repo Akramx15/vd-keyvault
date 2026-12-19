@@ -1388,6 +1388,72 @@ exit 0
         self.assertNotEqual(rc_t, 0)
         self.assertFalse(vt["ok"])
 
+        # 6. Regression: 0-byte keystore_rows.sqlite, empty-schema sqlite, empty manifest sha256,
+        #    and Neo Backup .tar.gz with corrupted CRC32 trailer MUST all fail verify-snapshot!
+        snap_edge = self.backup_root / "com.edge.verify" / "2026-12-18_12-00-00"
+        snap_edge.mkdir(parents=True, exist_ok=True)
+        (snap_edge / "data.tar.gz").write_bytes(b"DATA_NO_HASH")
+        (snap_edge / "keystore_rows.sqlite").write_bytes(b"")  # 0-byte truncated SQLite
+        (snap_edge / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "package": "com.edge.verify",
+                    "files": [
+                        {"path": "data.tar.gz", "size": 12, "sha256": ""},
+                        {"path": "keystore_rows.sqlite", "size": 0, "sha256": sha256_of(snap_edge / "keystore_rows.sqlite")},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        rc_e, vre = self.run_json(
+            BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "com.edge.verify", "2026-12-18_12-00-00"]
+        )
+        self.assertEqual(rc_e, 0, vre)
+        self.assertFalse(vre["valid"])
+        self.assertEqual(vre["keystore_integrity"], "corrupt")
+        self.assertTrue(any("missing_sha256" in f for f in vre["failed_files"]), vre)
+        self.assertTrue(any("sqlite_empty" in f for f in vre["failed_files"]), vre)
+
+        # Empty valid SQLite DB without keyentry table -> corrupt
+        (snap_edge / "keystore_rows.sqlite").unlink()
+        con_empty = sqlite3.connect(str(snap_edge / "keystore_rows.sqlite"))
+        con_empty.execute("CREATE TABLE dummy (x INTEGER)")
+        con_empty.commit()
+        con_empty.close()
+        (snap_edge / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "package": "com.edge.verify",
+                    "files": [
+                        {"path": "keystore_rows.sqlite", "size": (snap_edge / "keystore_rows.sqlite").stat().st_size, "sha256": sha256_of(snap_edge / "keystore_rows.sqlite")},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        rc_es, vres = self.run_json(
+            BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "com.edge.verify", "2026-12-18_12-00-00"]
+        )
+        self.assertEqual(rc_es, 0, vres)
+        self.assertFalse(vres["valid"])
+        self.assertEqual(vres["keystore_integrity"], "corrupt")
+        self.assertTrue(any("missing_keyentry_table" in f for f in vres["failed_files"]), vres)
+
+        # Neo Backup .tar.gz with corrupted gzip CRC32 trailer (masked if pipeline only checks tar!)
+        neo_crc = self.backup_root / "com.neo.crcbad" / "2026-12-18-12-00-00-user_0"
+        make_tar_gz(neo_crc / "data.tar.gz", {"files/session.txt": b"payload" * 100})
+        raw_gz = (neo_crc / "data.tar.gz").read_bytes()
+        (neo_crc / "data.tar.gz").write_bytes(raw_gz[:-4] + bytes([b ^ 0xFF for b in raw_gz[-4:]]))
+        rc_crc, vcrc = self.run_json(
+            BACKUP_SH, ["verify-snapshot", to_posix(self.backup_root), "com.neo.crcbad", "2026-12-18-12-00-00-user_0"]
+        )
+        self.assertEqual(rc_crc, 0, vcrc)
+        self.assertFalse(vcrc["valid"], f"Corrupt gzip CRC32 trailer was not caught: {vcrc}")
+        self.assertTrue(any("corrupt_archive" in f for f in vcrc["failed_files"]), vcrc)
+
     def test_clear_app_data_guards(self) -> None:
         self._seed_mock_pm()
         self.packages_list.write_text(
@@ -1426,6 +1492,42 @@ exit 0
         self.assertTrue(j_ok["ok"])
         self.assertTrue(j_ok["cleared"])
         self.assertIn("clear app.baly.passenger", self.pm_log.read_text(encoding="utf-8"))
+
+        # 4. Regression: FAIL-CLOSED when pm list packages -3 fails/returns empty (must NOT clear!)
+        self.pm_log.write_text("", encoding="utf-8")
+        self._write_executable(
+            self.mock_pm,
+            f"""#!/bin/sh
+echo "PM: $@" >> "{to_posix(self.pm_log)}"
+case "$1" in
+  list) exit 1 ;;
+  clear) echo "Success"; exit 0 ;;
+esac
+exit 0
+""",
+        )
+        rc_fc, j_fc = self.run_json(BACKUP_SH, ["clear-app-data", "com.vendor.sysapp"])
+        self.assertEqual(rc_fc, 2, j_fc)
+        self.assertFalse(j_fc["ok"])
+        self.assertTrue(j_fc["blocked"])
+        self.assertEqual(j_fc["error"], "user_package_check_failed")
+        self.assertNotIn("clear com.vendor.sysapp", self.pm_log.read_text(encoding="utf-8"))
+
+        # 5. Regression: pm clear printing "Failed" with exit code 0 MUST fail!
+        self._write_executable(
+            self.mock_pm,
+            """#!/bin/sh
+case "$1" in
+  list) echo "package:app.baly.passenger"; exit 0 ;;
+  clear) echo "Failed"; exit 0 ;;
+esac
+exit 0
+""",
+        )
+        rc_pf, j_pf = self.run_json(BACKUP_SH, ["clear-app-data", "app.baly.passenger"])
+        self.assertNotEqual(rc_pf, 0, j_pf)
+        self.assertFalse(j_pf["ok"])
+        self.assertEqual(j_pf["error"], "pm_clear_failed")
 
 
 if __name__ == "__main__":
